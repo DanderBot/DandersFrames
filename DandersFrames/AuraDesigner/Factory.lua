@@ -3317,7 +3317,7 @@ local function groupIsSquare(group)
     return groupStyle(group).shape == "square"
 end
 
-local function buildFilterGroupStyle(group, borderSpec)
+local function buildFilterGroupStyle(group, borderSpec, isDebuff)
     local s = groupStyle(group)
     local artInset = borderSpec and borderArtInset(borderSpec) or 0
     -- ☠ EXACTLY ONE of icon/square, and the square table is emitted even when hidden.
@@ -3353,6 +3353,27 @@ local function buildFilterGroupStyle(group, borderSpec)
         -- so it is worth doing properly rather than quickly.)
     }
     if borderSpec then style.border = { spec = borderSpec } end
+    -- NATIVE dispel ring (debuff groups, Color by Dispel Type) — the Debuffs bar's own
+    -- block (Features/Auras.lua), fed from the group's style. The colour is applied
+    -- PRIVATE-side by AddDispelTypeTexture from the shared palette curve (dispel type
+    -- and colour are secret; nothing here reads either). Same interaction as the bar:
+    -- the static group border still draws on every icon, and the ring sits on top of it
+    -- at the border's own weight, so a dispellable debuff reads as "the border took the
+    -- dispel colour" while a non-dispellable one keeps the group's border colour.
+    -- Rides the group's own Show Border, like the bar's ring obeys debuffShowBorder (a ring
+    -- is border art and must not appear with the border off). Filter groups never carry
+    -- BorderColorByDispel (the card offers it on debuff groups only — buffs have no
+    -- dispel type) and their builders pass isDebuff = nil.
+    -- (Inline, not a helper: this file is at Lua's 200-local ceiling.)
+    if isDebuff and borderSpec and s.ShowBorder == true and s.BorderColorByDispel == true then
+        style.dispel = {
+            showWhenHarmful = true,
+            nativeBorder    = true,
+            style           = "Color",
+            inset           = tonumber(s.BorderDispelInset) or 0,
+            thickness       = borderArtInset(borderSpec),
+        }
+    end
     return style
 end
 
@@ -3388,6 +3409,11 @@ local function groupStyleStructSig(group)
         -- group's style table (buildGroupBorderSpec -> buildPlacedBorderSpec(s)), and the
         -- declarative groups are creation-frozen — see rawBorderAnimStructTok.
         .. rawBorderAnimStructTok(s, s.ShowBorder == true)
+        -- Dispel ring PRESENCE: the ring region is create-once (rowStructSig's s.dispel
+        -- entry, same reason), so toggling it must Rebuild. Appended only when on, so
+        -- every group without it sigs byte-identically to before. Inset/thickness are
+        -- cosmetic (re-applied every style pass) and live in filterGroupCoSig.
+        .. ((s.ShowBorder == true and s.BorderColorByDispel == true) and "|dp" or "")
 end
 
 -- EDITOR PREVIEW CONFIG for one SAMPLE slot of a filter/debuff group: the same
@@ -3735,6 +3761,8 @@ local function filterGroupCoSig(group, wrapDefault)
             colSig(s.stackColor),
         }, ","),
         "bd=" .. placedBorderRawSig(s, s.ShowBorder == true),
+        -- Dispel ring inset (debuff groups). Thickness follows BorderSize, already in bd=.
+        "dpi=" .. ((s.ShowBorder == true and s.BorderColorByDispel == true) and tostring(tonumber(s.BorderDispelInset) or 0) or ""),
         -- Duration bar STYLING (Wave 3): texture/colours/reverse-fill hot-apply
         -- via ApplyStyle (geometry + presence live in groupStyleStructSig).
         -- Gated on Enabled so stray durationBar* keys on a disabled bar emit the
@@ -3923,7 +3951,7 @@ local function buildDebuffGroupConfig(frame, records, group, defs)
         adBorderAnim = borderSpec and true or nil,
         frameLevelOffset = (defs and defs.level) or 40,   -- see buildFilterGroupConfig
         layout = buildFilterGroupLayout(group, 4),
-        style = buildFilterGroupStyle(group, borderSpec),
+        style = buildFilterGroupStyle(group, borderSpec, true),
     }
 end
 
@@ -6403,7 +6431,7 @@ function Factory:SyncFrame(frame)
                             if entry.coSig ~= coSig then
                                 entry.coSig = coSig
                                 entry.handle:ApplyStyle(
-                                    buildFilterGroupStyle(group, buildGroupBorderSpec(frame, group)),
+                                    buildFilterGroupStyle(group, buildGroupBorderSpec(frame, group), true),
                                     buildFilterGroupLayout(group, 4))
                             end
                         end

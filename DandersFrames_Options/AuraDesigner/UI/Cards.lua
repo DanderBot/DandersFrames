@@ -8777,6 +8777,9 @@ local function CreateGroupStyleProxy(group)
         stackAnchor = "BOTTOMRIGHT", stackX = 2, stackY = -1,
         stackColor = { r = 1, g = 1, b = 1, a = 1 },
         ShowBorder = false,
+        -- Debuff groups only (Factory buildFilterGroupStyle's dispel block): the Debuffs bar's ring, OFF until
+        -- the user enables it; inset 0 = the bar's default (debuffDispelBorderInset).
+        BorderColorByDispel = false, BorderDispelInset = 0,
         -- Duration bar strip (Wave 3) — mirrors the row pages' defaults
         -- (Config.lua buffDurationBar*). OFF until the user enables it.
         durationBarEnabled = false, durationBarPosition = "BOTTOM",
@@ -8859,7 +8862,9 @@ P.CreateGroupStyleProxy = CreateGroupStyleProxy
 -- under "adGroupStyle:<cardKey>" — cardKey is the caller's expand-key form
 -- (raw id / "othergroup:<id>" / "dgroup:<id>"), so the three stores' keys
 -- stay disjoint from each other and from the effect cards' header keys.
-local function AddGroupAppearanceSection(body, group, bodyWidth, by, cardKey)
+-- isDebuffGroup: the debuff-group card passes true, which adds Color by Dispel Type
+-- to the Border section (filter groups hold buffs, which have no dispel type).
+local function AddGroupAppearanceSection(body, group, bodyWidth, by, cardKey, isDebuffGroup)
     local proxy = CreateGroupStyleProxy(group)
 
     -- Cosmetic edits hot-apply (coSig -> ApplyStyle); structural toggles move the
@@ -8997,6 +9002,22 @@ local function AddGroupAppearanceSection(body, group, bodyWidth, by, cardKey)
             end,
             sizeMin = 1, sizeMax = 5, sizeStep = 1,
         })
+        -- COLOR BY DISPEL TYPE (debuff groups only — buffs have no dispel type). The
+        -- Debuffs bar's own pair (Indicators page), bound to group.style: the ring is
+        -- border art, so both grey with Show Border off, and the inset with the ring off.
+        -- Greyed through disableOn — this section's RefreshChildStates pass applies it
+        -- (Show Border's refreshStates re-runs it on toggle).
+        if isDebuffGroup then
+            local byType = GUI:CreateCheckbox(body, L["Color by Dispel Type"], proxy, "BorderColorByDispel", function()
+                g:RefreshChildStates()
+                refresh()
+            end)
+            byType.disableOn = function() return proxy.ShowBorder ~= true end
+            g:AddWidget(byType, 30)
+            local dispelInset = GUI:CreateSlider(body, L["Dispel Border Inset"], -8, 8, 1, proxy, "BorderDispelInset", refresh, refresh, true)
+            dispelInset.disableOn = function() return proxy.ShowBorder ~= true or not proxy.BorderColorByDispel end
+            g:AddWidget(dispelInset, 55)
+        end
         -- A group border is OFF by default, and the factory draws neither ring nor
         -- animation without it, so the controls must grey under Show Border at build
         -- too or an animation picked with the border off silently renders nothing.

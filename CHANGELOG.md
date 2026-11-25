@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### New Features
+
+- (Aura Designer) Debuff groups can now color their icon border by dispel type (Magic, Curse, Poison, Disease, Bleed), like the Debuffs bar. Turn on **Color by Dispel Type** in a debuff group's **Border** section; the colors come from **Display > Colors**.
+
 ## [6.1.0]
 
 ### New Features

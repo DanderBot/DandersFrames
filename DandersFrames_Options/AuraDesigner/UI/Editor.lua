@@ -1910,7 +1910,7 @@ S.BuildDebuffGroupsTab = function()
 
                 -- ── APPEARANCE (collapsible — the effect-card section idiom) ──
                 by = by - 10
-                by = AddGroupAppearanceSection(body, group, bodyWidth, by, cardKey)
+                by = AddGroupAppearanceSection(body, group, bodyWidth, by, cardKey, true)
 
                 -- In-place reflow hook — see the Layout Groups tab's copy.
                 body.dfAD_ReflowCard = function(newBy)
