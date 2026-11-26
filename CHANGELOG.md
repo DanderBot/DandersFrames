@@ -9,6 +9,7 @@
 ### Bug Fixes
 
 - (Unit Frames) Fix the Units page asking you to reload again and again when Unit Frames was unticked for that character in the AddOns list. It now says it's off for this character, with a button to turn it on and reload. If the game can't load it (for example out of date), the page shows why instead of asking for a reload.
+- (Localization) The resource colour list (**Resource Colors**) now uses WoW's own names for each resource. Focus was sharing a translation with the Focus frame, so one of them was always wrong in some languages (Spanish "Enfoque" vs "Foco"). Druid Lunar Power now shows as **Astral Power**, as it does in game.
 
 ## [6.1.0]
 

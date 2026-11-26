@@ -2679,17 +2679,22 @@ function DF._SetupGUIPagesPart3(GUI, CreateCategory, CreateSubTab, BuildPage, L,
                 powerColorsDB = DF.db.powerColors
             end
 
+            -- Names come from WoW's own localized power globals (FOCUS = "Focus",
+            -- "Enfoque" on esES), the same bare-token lookup TextDesigner's
+            -- GetPowerTypeString uses. L["Focus"] is the focus UNIT ("Foco"), so
+            -- the resource must not share that key; the L entries are only a
+            -- fallback if a global ever goes missing.
             local POWER_LIST = {
-                { token = "MANA",         name = L["Mana"] },
-                { token = "RAGE",         name = L["Rage"] },
-                { token = "FOCUS",        name = L["Focus"] },
-                { token = "ENERGY",       name = L["Energy"] },
-                { token = "RUNIC_POWER",  name = L["Runic Power"] },
-                { token = "INSANITY",     name = L["Insanity"] },
-                { token = "FURY",         name = L["Fury"] },
-                { token = "PAIN",         name = L["Pain"] },
-                { token = "LUNAR_POWER",  name = L["Lunar Power"] },
-                { token = "MAELSTROM",    name = L["Maelstrom"] },
+                { token = "MANA",         name = _G.MANA        or L["Mana"] },
+                { token = "RAGE",         name = _G.RAGE        or L["Rage"] },
+                { token = "FOCUS",        name = _G.FOCUS       or L["Focus"] },
+                { token = "ENERGY",       name = _G.ENERGY      or L["Energy"] },
+                { token = "RUNIC_POWER",  name = _G.RUNIC_POWER or L["Runic Power"] },
+                { token = "INSANITY",     name = _G.INSANITY    or L["Insanity"] },
+                { token = "FURY",         name = _G.FURY        or L["Fury"] },
+                { token = "PAIN",         name = _G.PAIN        or L["Pain"] },
+                { token = "LUNAR_POWER",  name = _G.LUNAR_POWER or L["Lunar Power"] },
+                { token = "MAELSTROM",    name = _G.MAELSTROM   or L["Maelstrom"] },
             }
 
             for _, info in ipairs(POWER_LIST) do
