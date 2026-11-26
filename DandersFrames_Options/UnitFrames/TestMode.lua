@@ -251,9 +251,9 @@ end
 local function IsAvailable()
     local uf = UF()
     if not (uf and uf.Preview) then
-        if UFO.IsEnabled and UFO.IsEnabled() then
-            return false, L["Reload to finish turning on Unit Frames."]
-        end
+        -- Off for this character, can't load, or waiting for the reload: say which.
+        local why = UFO.NotLoadedReason and UFO.NotLoadedReason()
+        if why then return false, why end
         return false, L["Unit Frames is not loaded."]
     end
     return true

@@ -18,7 +18,8 @@ local NS = ...
 
 local saved = {
     DandersFrames = DandersFrames, CreateFrame = CreateFrame, C_AddOns = C_AddOns,
-    C_Timer = C_Timer, ReloadUI = ReloadUI,
+    C_Timer = C_Timer, ReloadUI = ReloadUI, UnitGUID = UnitGUID,
+    ADDON_INTERFACE_VERSION = ADDON_INTERFACE_VERSION,
 }
 C_Timer = { After = function(_, fn) fn() end }
 ReloadUI = function() end
@@ -85,13 +86,40 @@ DF.db = { unitframes = deepcopy(UF.ProfileDefaults) }
 UF.frames = {}
 
 -- ---- C_AddOns, per scenario -------------------------------------------------
-local addon = { exists = true, loaded = true, enabled = true }
+-- enabled = ticked for THIS character, elsewhere = ticked for another one. Like the
+-- game, a nil character asks about all of them (0 none / 1 some / 2 all) and the
+-- AddOns list keys this character by its GUID. reason = why it won't load while
+-- ticked here (nil = it would load).
+local PLAYER_GUID = "Player-1-0000ABCD"
+UnitGUID = function(unit) return unit == "player" and PLAYER_GUID or nil end
+ADDON_INTERFACE_VERSION = "Out of date"
+local addon = { exists = true, loaded = true, enabled = true, elsewhere = false, reason = nil }
 C_AddOns = {
     DoesAddOnExist = function(name) return name == "DandersFrames_UnitFrames" and addon.exists end,
     IsAddOnLoaded = function(name) return name == "DandersFrames_UnitFrames" and addon.loaded end,
-    GetAddOnEnableState = function(name) return (name == "DandersFrames_UnitFrames" and addon.enabled) and 2 or 0 end,
-    EnableAddOn = function() addon.enabled = true end,
-    DisableAddOn = function() addon.enabled = false end,
+    GetAddOnEnableState = function(name, character)
+        if name ~= "DandersFrames_UnitFrames" then return 0 end
+        if character == nil then
+            local n = (addon.enabled and 1 or 0) + (addon.elsewhere and 1 or 0)
+            return (n == 2 and 2) or (n == 1 and 1) or 0
+        end
+        if character == PLAYER_GUID then return addon.enabled and 2 or 0 end
+        return addon.elsewhere and 2 or 0
+    end,
+    IsAddOnLoadable = function(name, character)
+        if character ~= PLAYER_GUID or not addon.enabled then return false, "DISABLED" end
+        if addon.reason then return false, addon.reason end
+        return true, nil
+    end,
+    -- No character = every character, as UFO.SetEnabled calls it.
+    EnableAddOn = function(_, character)
+        addon.enabled = true
+        if character == nil then addon.elsewhere = true end
+    end,
+    DisableAddOn = function(_, character)
+        addon.enabled = false
+        if character == nil then addon.elsewhere = false end
+    end,
 }
 
 -- ---- a fresh settings window for each scenario --------------------------------
@@ -208,6 +236,55 @@ do
           and rail:find("panel.Note:SetText(note or L[\"Coming in a later update.\"])", 1, true)
           and rail:find("local act = def.placeholderAction and def.placeholderAction()", 1, true),
           "the placeholder panel shows a module's own note and action")
+end
+
+-- ============================================================
+-- 2b. OFF FOR THIS CHARACTER ONLY / ON BUT NOT LOADABLE: no reload loop
+-- (field report: unticked for one character in the AddOns list, on for the rest;
+-- the all-characters enable state read "on", so the page asked for a reload that
+-- never helped)
+-- ============================================================
+print("-- Off for this character only; on but not loadable")
+do
+    addon.exists, addon.loaded, addon.enabled, addon.elsewhere = true, false, false, true
+    local G = NewGUI()
+    local UFO = LoadPages()
+    local def = G:GetModule("units")
+    eq(def.isEnabled(), false, "elsewhere: off for THIS character")
+    eq(UFO.EnabledElsewhere(), true, "elsewhere: ...but on for another")
+    eq(UFO.WaitingForReload(), false, "elsewhere: not waiting for a reload")
+    eq(UFO.Status(), "Off", "elsewhere: status Off")
+    eq(def.placeholderNote(), "Unit Frames is turned off for this character in the AddOns list.",
+       "elsewhere: the panel says where it is off")
+    local act = def.placeholderAction()
+    eq(act and act.label, "Turn On and Reload", "elsewhere: one button to fix it")
+    local reloaded = 0
+    local heldReload = ReloadUI
+    ReloadUI = function() reloaded = reloaded + 1 end
+    if act then act.onClick() end
+    ReloadUI = heldReload
+    eq(addon.enabled, true, "elsewhere: the button switches it on here")
+    eq(reloaded, 1, "elsewhere: ...and reloads")
+
+    -- On here, the game refuses to load it: its reason, and no reload button.
+    addon.enabled, addon.elsewhere, addon.reason = true, false, "INTERFACE_VERSION"
+    eq(UFO.WaitingForReload(), false, "not loadable: not waiting for a reload")
+    eq(def.placeholderNote(), "Unit Frames couldn't load: Out of date.", "not loadable: the game's reason")
+    eq(def.placeholderAction(), nil, "not loadable: no reload button (it would loop)")
+    eq(UFO.Status(), "Failed", "not loadable: status Failed")
+    addon.reason = "SOMETHING_NEW"
+    eq(def.placeholderNote(), "Unit Frames couldn't load: something new.",
+       "not loadable: an unknown reason still reads as words")
+    addon.reason = "DEMAND_LOADED"
+    eq(def.placeholderNote(), "Reload to finish turning on Unit Frames.",
+       "load on demand is not a failure")
+
+    -- Normal: on here, loadable, not loaded yet.
+    addon.reason = nil
+    eq(UFO.WaitingForReload(), true, "normal: waiting for the reload")
+    eq(def.placeholderAction() and def.placeholderAction().label, "Reload Now", "normal: Reload Now")
+    addon.enabled, addon.elsewhere = false, false
+    eq(def.placeholderNote(), nil, "off everywhere: no note")
 end
 
 -- ============================================================
@@ -2148,3 +2225,5 @@ CreateFrame = saved.CreateFrame
 C_AddOns = saved.C_AddOns
 C_Timer = saved.C_Timer
 ReloadUI = saved.ReloadUI
+UnitGUID = saved.UnitGUID
+ADDON_INTERFACE_VERSION = saved.ADDON_INTERFACE_VERSION

@@ -71,6 +71,9 @@ function Invite.ShouldOffer()
     local A = C_AddOns
     if not (A and A.DoesAddOnExist and A.DoesAddOnExist(Invite.ADDON)) then return false end
     -- Someone already running it, or who switched it on themselves, needs no invitation.
+    -- nil = ANY character, on purpose: the invite is once per account, and someone who
+    -- ticked it on another character already knows the module exists. Leaving it off
+    -- here is then their choice, which the Units page explains if they look.
     if (A.IsAddOnLoaded and A.IsAddOnLoaded(Invite.ADDON))
         or (A.GetAddOnEnableState and (A.GetAddOnEnableState(Invite.ADDON, nil) or 0) > 0) then
         db[Invite.KEY] = true
