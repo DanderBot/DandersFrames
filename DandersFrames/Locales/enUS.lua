@@ -3926,4 +3926,6 @@ L["Shows your pet's frame through Frame Fade while it is Content or Unhappy."] =
 L["Without Separate Combat Fade, the frame shows at full opacity instead."] = true
 -- Settings search: the note over a page the side menu's filter found nothing on.
 L["Nothing on this page matches."] = true
+-- Pinned Frames page: note while pinned frames are paused for PvP.
+L["Pinned frames are paused in arenas and battlegrounds. Untick Disable in PvP to use them here."] = true
 --@end-do-not-package@

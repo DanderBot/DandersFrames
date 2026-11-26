@@ -128,6 +128,25 @@ local function PinnedPvPDormant(hlDB)
     return disableInPvP
 end
 
+-- THE ONE "PAUSED FOR PvP" ANSWER. Every live show path asks this (through
+-- PinnedSetVisible below), so the pause cannot leak back in through SetEnabled,
+-- a profile refresh, a manual add or leaving test mode. Reads the LIVE mode's
+-- config; the settings checkbox writes party and raid in lockstep. The test-mode
+-- preview is NOT paused: it is a non-secure mock the user asked to see, so it
+-- still shows in PvP (out of combat, as always).
+function PinnedFrames:IsPvPPaused()
+    return PinnedPvPDormant(GetPinnedDB()) and true or false
+end
+
+-- Effective live visibility of a set: configured on, past the party solo gate,
+-- and not paused for PvP. set.enabled itself is never touched by the pause, so
+-- the set comes back as configured when the pause lifts.
+local function PinnedSetVisible(set)
+    if not set or not set.enabled then return false end
+    if not PinnedSoloAllowed(set) then return false end
+    return not PinnedFrames:IsPvPPaused()
+end
+
 -- Resolve which mode's main-frame DB a pinned set inherits its baseline look
 -- from (size, and later border/background). set.matchMode is "party" / "raid";
 -- it defaults to the set's OWN mode (a party set mirrors party frames, a raid
@@ -654,6 +673,62 @@ function PinnedFrames:RequestProcessAllSets()
     end)
 end
 
+-- Tell the settings page (if it registered) that the pause flipped, so its
+-- "paused in PvP" note shows/hides live. Fires on change only.
+local lastPausedNotified
+local function NotifyPvPPauseChanged(paused)
+    if paused == lastPausedNotified then return end
+    lastPausedNotified = paused
+    local cb = PinnedFrames.onPvPPauseChanged
+    if cb then pcall(cb, paused) end
+end
+
+-- Bring the live frames in line with the PvP pause. Returns true while paused.
+--   paused, not yet hidden -> hide every container/header/label; SetEnabled per
+--                             set silences its children and releases its
+--                             Hide-from-Main members (PinnedSetVisible is false)
+--   not paused, was hidden -> SetEnabled every set (show + nameList + layout)
+-- Secure header show/hide is blocked in combat: the work is flagged
+-- (pendingPvPPause) and replayed at PLAYER_REGEN_ENABLED. Nothing on the show
+-- side can undo it meanwhile, since every show path reads PinnedSetVisible.
+function PinnedFrames:ApplyPvPPause()
+    local paused = self:IsPvPPaused()
+    NotifyPvPPauseChanged(paused)
+    if paused == (self.pvpHidden == true) then
+        self.pendingPvPPause = nil
+        return paused
+    end
+    if InCombatLockdown() then
+        self.pendingPvPPause = true
+        return paused
+    end
+    self.pendingPvPPause = nil
+
+    local hlDB = GetPinnedDB()
+    if paused then
+        for i = 1, PinnedFrames.MAX_SETS do
+            local set = hlDB and hlDB.sets and hlDB.sets[i]
+            if set then self:SetEnabled(i, set.enabled) end
+            -- Strays with no set at this index go too.
+            if self.containers[i] then self.containers[i]:Hide() end
+            if self.headers[i] then self.headers[i]:Hide() end
+            if self.labels[i] then self.labels[i]:Hide() end
+        end
+        self.pvpHidden = true
+        -- Every set just went away: drop Headers' pinned-unit memo.
+        if DF.InvalidatePinnedUnitCache then DF:InvalidatePinnedUnitCache() end
+        DF:Debug("PINNED", "PvP pause: pinned frames hidden")
+    else
+        self.pvpHidden = nil
+        for i = 1, PinnedFrames.MAX_SETS do
+            local set = hlDB and hlDB.sets and hlDB.sets[i]
+            if set then self:SetEnabled(i, set.enabled) end
+        end
+        DF:Debug("PINNED", "PvP pause lifted: pinned frames restored")
+    end
+    return paused
+end
+
 -- Process all pinned sets for current mode
 function PinnedFrames:ProcessAllSets()
     local hlDB = GetPinnedDB()
@@ -668,39 +743,12 @@ function PinnedFrames:ProcessAllSets()
     -- re-populates on leaving. Per-mode `disableInPvP` (nil = default true) gates
     -- it; opting back in is exposed (and throttle-protected) only where that UI
     -- exists, so the live default stays safe.
-    if PinnedPvPDormant(hlDB) then
-        -- HIDE the pinned frames while dormant, don't just stop processing:
-        -- a premade's arena/BG teammates ARE the group, so the frozen
-        -- pre-PvP nameList still matches them and the frames kept showing.
-        -- Zone-in fires the roster events that reach here before the first
-        -- pull, so the out-of-combat guard normally passes; a mid-combat
-        -- arrival is picked up by the next out-of-combat call.
-        if not self.pvpHidden and not InCombatLockdown() then
-            for i = 1, PinnedFrames.MAX_SETS do
-                local c = self.containers[i]
-                if c then
-                    c:Hide()
-                end
-                if self.headers[i] then self.headers[i]:Hide() end
-                if self.labels[i] then self.labels[i]:Hide() end
-            end
-            self.pvpHidden = true
-            -- Every set just went away: drop Headers' pinned-unit memo.
-            if DF.InvalidatePinnedUnitCache then DF:InvalidatePinnedUnitCache() end
-        end
-        return false
-    end
-
-    -- Back out of instanced PvP (or the user opted back in): restore each
-    -- set's visibility from its real enabled state (SetEnabled also applies
-    -- the solo gate).
-    if self.pvpHidden and not InCombatLockdown() then
-        self.pvpHidden = nil
-        for i = 1, PinnedFrames.MAX_SETS do
-            local set = hlDB.sets and hlDB.sets[i]
-            if set then self:SetEnabled(i, set.enabled) end
-        end
-    end
+    -- HIDE the pinned frames while paused, don't just stop processing: a
+    -- premade's arena/BG teammates ARE the group, so the frozen pre-PvP nameList
+    -- still matches them. ApplyPvPPause owns both directions (pause on entry,
+    -- resume on leaving PvP or unticking Disable in PvP) and defers to
+    -- PLAYER_REGEN_ENABLED in combat.
+    if self:ApplyPvPPause() then return false end
 
     -- Skip processing if no sets are enabled (avoids unnecessary work)
     local anyEnabled = false
@@ -1653,6 +1701,12 @@ function PinnedFrames:UpdateHeaderNameList(setIndex)
     
     if not header or not set then return end
     
+    -- Paused for PvP: leave the (hidden) header alone. Its Hide/Show re-layout
+    -- below would re-show it, and a manual add would push a fresh list into a
+    -- paused set. set.players still holds the edit; resuming runs SetEnabled,
+    -- which rebuilds the list from it.
+    if self:IsPvPPaused() then return end
+
     -- Get roster (maps stored names to actual GetRaidRosterInfo names)
     local roster = GetGroupRoster()
     local validRosterNames = {}
@@ -2206,7 +2260,9 @@ function PinnedFrames:SetEnabled(setIndex, enabled)
     -- stored config (set.enabled) is unchanged; only show/hide reads `visible`,
     -- so a solo-hidden set re-appears automatically when you join a group (the
     -- roster handler re-runs SetEnabled on the solo↔group transition).
-    local visible = enabled and PinnedSoloAllowed(set)
+    -- PinnedSetVisible also applies the PvP pause, so no caller (profile
+    -- refresh, set toggle, solo/group flip, regen drain) can re-show a paused set.
+    local visible = PinnedSetVisible(set)
 
     local container = self.containers[setIndex]
     local header = self.headers[setIndex]
@@ -2482,7 +2538,9 @@ function PinnedFrames:SetShowLabel(setIndex, show)
     if not set or not label then return end
     
     set.showLabel = show
-    label:SetShown(show)
+    -- Only when the set is really on screen: a disabled, solo-gated or
+    -- PvP-paused set must not float a label over nothing.
+    label:SetShown(show and PinnedSetVisible(set) and not self.testModeActive)
 end
 
 -- Update label text
@@ -2677,7 +2735,7 @@ function PinnedFrames:PruneOrphanedSets()
         else
             -- 3) Set exists: chrome may only show when the set is effectively
             --    visible.
-            local visible = set.enabled and PinnedSoloAllowed(set)
+            local visible = PinnedSetVisible(set)
             if label and (not visible or not set.showLabel) then label:Hide() end
             if activeC and not visible then hideContainerSafe(self, activeC) end
         end
@@ -3179,6 +3237,12 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
             PinnedFrames:ProcessAllSets()
         end
 
+        -- Replay a PvP pause / resume that combat blocked.
+        if PinnedFrames.pendingPvPPause then
+            DF:Debug("PINNED", "regen: replaying deferred PvP pause change")
+            PinnedFrames:ApplyPvPPause()
+        end
+
         -- Process pending updates after combat
         if PinnedFrames.pendingNameListUpdate then
             local n = 0
@@ -3263,6 +3327,9 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, ...)
         -- them once the instance settled, so pinned sets stayed hidden until a
         -- manual disable/enable. PLAYER_ENTERING_WORLD is the "instance loaded"
         -- trigger that was missing.
+        -- Zoning in or out of PvP flips the pause: tell an open settings page
+        -- now, even if the frame work below has to wait for combat to end.
+        NotifyPvPPauseChanged(PinnedFrames:IsPvPPaused())
         if PinnedFrames.initialized then
             if InCombatLockdown() then
                 -- Drained on PLAYER_REGEN_ENABLED above (Reinitialize + ProcessAllSets).
@@ -3999,9 +4066,16 @@ function PinnedFrames:ExitTestMode()
         -- Effective visibility includes the party solo gate (mirror SetEnabled):
         -- the label is parented to UIParent, so restoring it for a
         -- solo-hidden set would float chrome over an invisible container.
-        local visible = set and set.enabled and PinnedSoloAllowed(set)
+        -- PinnedSetVisible also holds the PvP pause: leaving test mode or the
+        -- mover in a battleground must not bring a paused set back.
+        local visible = set and PinnedSetVisible(set)
         if set and not IsBossSet(set) and visible and self.headers[setIndex] then
             self.headers[setIndex]:Show()
+        end
+        -- The container too: a pause that lifted while the preview owned the
+        -- screen ran SetEnabled, which leaves live chrome hidden in test mode.
+        if visible and self.containers[setIndex] then
+            self.containers[setIndex]:Show()
         end
         -- Restore the real pinned label based on current set state (it follows
         -- showLabel). Disabled sets stay hidden.
