@@ -213,6 +213,7 @@ These contain `%s` or `%d` placeholders. The values shown below are examples of 
 | `"PARTY"` | Tab button label | The Party tab button (all caps in English) |
 | `"Raid"` | Mode toggle / category | Raid mode (up to 40 players) |
 | `"RAID"` | Tab button label | The Raid tab button (all caps in English) |
+| `"Focus"` | Unit frame / click-cast unit | Your **focus target** (the Focus frame, "Set Focus"), e.g. Spanish "Foco". It is **not** the hunter resource; the resource colour list takes that name from the game itself |
 
 ### WoW-Specific Terms
 
@@ -220,7 +221,7 @@ Use your WoW client's official translations for these:
 
 - **Class names:** Death Knight, Demon Hunter, Druid, Evoker, Hunter, Mage, Monk, Paladin, Priest, Rogue, Shaman, Warlock, Warrior
 - **Roles:** Tank, Healer, DPS (Damage), DAMAGER
-- **Resources:** Mana, Energy, Rage, Focus, Runic Power, Insanity, Maelstrom, Fury, Pain, Lunar Power, Astral Power, Combo Points, Chi, Holy Power, Soul Shards, Arcane Charges, Essence
+- **Resources:** Mana, Energy, Rage, Runic Power, Insanity, Maelstrom, Fury, Pain, Lunar Power, Astral Power, Combo Points, Chi, Holy Power, Soul Shards, Arcane Charges, Essence
 - **Debuff types:** Magic, Curse, Disease, Poison, Bleed
 - **Buffs:** Arcane Intellect, Battle Shout, Mark of the Wild, Power Word: Fortitude, Blessing of the Bronze, Skyfury, Hunter's Mark
 - **Status:** Dead, Ghost, Offline, AFK, Disconnected

@@ -6,6 +6,10 @@
 
 - (Aura Designer) Debuff groups can now color their icon border by dispel type (Magic, Curse, Poison, Disease, Bleed), like the Debuffs bar. Turn on **Color by Dispel Type** in a debuff group's **Border** section; the colors come from **Display > Colors**.
 
+### Bug Fixes
+
+- (Localization) The resource colour list (**Resource Colors**) now uses WoW's own names for each resource. Focus was sharing a translation with the Focus frame, so one of them was always wrong in some languages (Spanish "Enfoque" vs "Foco"). Druid Lunar Power now shows as **Astral Power**, as it does in game.
+
 ## [6.1.0]
 
 ### New Features
