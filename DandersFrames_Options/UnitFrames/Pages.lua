@@ -138,14 +138,68 @@ function UFO.IsLoaded()
     return A.IsAddOnLoaded and A.IsAddOnLoaded(UFO.ADDON) and true or false
 end
 
+-- The AddOns list's key for this character. In game Blizzard's list keys its
+-- per-character ticks by UnitGUID("player") (Blizzard_AddOnList/AddonList.lua);
+-- the name is only a fallback for a client without a GUID yet.
+-- ☠ Never pass nil here: nil asks about ALL characters (0 none / 1 some / 2 all),
+-- so a module unticked on this character but ticked on another read as "on" and
+-- the Units page asked for a reload that could never help.
+function UFO.CharacterKey()
+    local guid = UnitGUID and UnitGUID("player")
+    if guid then return guid end
+    return (UnitNameUnmodified and UnitNameUnmodified("player")) or (UnitName and UnitName("player"))
+end
+
 -- Switched on for this character: what the next reload will run. (Loaded is what
 -- runs now; the two differ between a switch and the reload.)
 function UFO.IsEnabled()
     local A = AddOns()
     if A.GetAddOnEnableState then
-        return (A.GetAddOnEnableState(UFO.ADDON, nil) or 0) > 0
+        return (A.GetAddOnEnableState(UFO.ADDON, UFO.CharacterKey()) or 0) > 0
     end
     return UFO.IsLoaded()
+end
+
+-- Off for this character but ticked for some other one in the AddOns list.
+function UFO.EnabledElsewhere()
+    local A = AddOns()
+    if UFO.IsEnabled() or not A.GetAddOnEnableState then return false end
+    return (A.GetAddOnEnableState(UFO.ADDON, nil) or 0) > 0
+end
+
+-- Load-on-demand reasons are not failures: the addon would load when asked.
+UFO.LOADS_ANYWAY = { DEMAND_LOADED = true, DEP_DEMAND_LOADED = true }
+
+-- Switched on for this character but the game won't load it (out of date, a
+-- missing dependency, corrupt...): the game's own short reason, else nil. A
+-- reload can't fix these, so nothing offers one.
+function UFO.LoadFailure()
+    if UFO.IsLoaded() or not UFO.IsEnabled() then return nil end
+    local A = AddOns()
+    if not A.IsAddOnLoadable then return nil end
+    local loadable, reason = A.IsAddOnLoadable(UFO.ADDON, UFO.CharacterKey())
+    if loadable or not reason or reason == "" or UFO.LOADS_ANYWAY[reason] then return nil end
+    -- The same strings Blizzard's AddOns list shows (ADDON_INTERFACE_VERSION...).
+    local text = _G["ADDON_" .. reason]
+    if type(text) ~= "string" or text == "" then
+        text = reason:gsub("_", " "):lower()
+    end
+    return text
+end
+
+-- Why the module isn't running, in one line, or nil when it is running or is
+-- simply switched off everywhere.
+function UFO.NotLoadedReason()
+    if UFO.IsLoaded() then return nil end
+    if not UFO.IsEnabled() then
+        if UFO.EnabledElsewhere() then
+            return L["Unit Frames is turned off for this character in the AddOns list."]
+        end
+        return nil
+    end
+    local failure = UFO.LoadFailure()
+    if failure then return format(L["Unit Frames couldn't load: %s."], failure) end
+    return L["Reload to finish turning on Unit Frames."]
 end
 
 function UFO.PromptReload(message)
@@ -181,7 +235,10 @@ end
 function UFO.Status()
     if not UFO.IsEnabled() then return L["Off"] end
     local UF = DF.UnitFrames
-    if not (UFO.IsLoaded() and UF) then return L["Reload Required"] end
+    if not (UFO.IsLoaded() and UF) then
+        if UFO.LoadFailure() then return L["Failed"] end
+        return L["Reload Required"]
+    end
     local names = {}
     for _, unit in ipairs(UF.SPAWNED_UNITS or {}) do
         local db = UF:GetUnitDB(unit)
@@ -3444,9 +3501,13 @@ function UFO.OffSource(unit)
 end
 
 function UFO.SubSwitchesDisabled()
-    if not UFO.IsEnabled() then return true, L["Turn on Unit Frames first."] end
+    -- Off for this character (or just switched off, still loaded until the reload).
+    if not UFO.IsEnabled() then
+        return true, UFO.NotLoadedReason() or L["Turn on Unit Frames first."]
+    end
+    -- On here but not running: the load failure, or the reload still to do.
     if not (UFO.IsLoaded() and DF.UnitFrames) then
-        return true, L["Reload to finish turning on Unit Frames."]
+        return true, UFO.NotLoadedReason() or L["Reload to finish turning on Unit Frames."]
     end
     return false
 end
@@ -3759,16 +3820,28 @@ function UFO.ApplyInstallState()
     return true
 end
 
+-- Switched on here and loadable: only the reload is missing. (Switched on here but
+-- not loadable is UFO.LoadFailure, which a reload would never fix.)
 function UFO.WaitingForReload()
-    return UFO.IsEnabled() and not UFO.IsLoaded()
+    return UFO.IsEnabled() and not UFO.IsLoaded() and not UFO.LoadFailure()
 end
 
 function UFO.PlaceholderNote()
-    if UFO.WaitingForReload() then return L["Reload to finish turning on Unit Frames."] end
-    return nil
+    return UFO.NotLoadedReason()
+end
+
+-- Ticked for another character only: switch it on the way the Modules switch does
+-- (UFO.SetEnabled -- every character) and reload, in one click.
+function UFO.EnableAndReload()
+    local A = AddOns()
+    if A.EnableAddOn then A.EnableAddOn(UFO.ADDON) end
+    ReloadUI()
 end
 
 function UFO.PlaceholderAction()
+    if UFO.EnabledElsewhere() then
+        return { label = L["Turn On and Reload"], onClick = UFO.EnableAndReload }
+    end
     if not UFO.WaitingForReload() then return nil end
     return { label = L["Reload Now"], onClick = function() ReloadUI() end }
 end

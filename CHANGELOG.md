@@ -6,6 +6,10 @@
 
 - (Aura Designer) Debuff groups can now color their icon border by dispel type (Magic, Curse, Poison, Disease, Bleed), like the Debuffs bar. Turn on **Color by Dispel Type** in a debuff group's **Border** section; the colors come from **Display > Colors**.
 
+### Bug Fixes
+
+- (Unit Frames) Fix the Units page asking you to reload again and again when Unit Frames was unticked for that character in the AddOns list. It now says it's off for this character, with a button to turn it on and reload. If the game can't load it (for example out of date), the page shows why instead of asking for a reload.
+
 ## [6.1.0]
 
 ### New Features
