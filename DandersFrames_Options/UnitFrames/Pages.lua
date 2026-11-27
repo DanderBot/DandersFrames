@@ -1104,6 +1104,9 @@ function UFO.BuildFromDF(self, db, Add, AddSpace, AddSyncPoint, rec, unit)
     end
     -- Whole cards of ours the party builder draws through its card door (UFO.ExtraCards).
     self.dfExtraCards = UFO.ExtraCards(self, rec, unit)
+    -- Which unit this page draws, for a party control that only means something for
+    -- one unit (the resource bar's player-only Power Type, Auras.lua).
+    self.dfUFUnit = unit
 
     local function PageAdd(widget, height, col)
         local row = type(widget) == "table" and rawget(widget, "dfCopyRow")

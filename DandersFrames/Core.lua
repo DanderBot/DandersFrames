@@ -2302,7 +2302,72 @@ end
 -- gets the TOKEN tiers only. That is not a gap worth closing: the token tiers are the
 -- ones carrying db.powerColors -- the user's own edits -- which is what a preview is
 -- for. The numeric tier only answers for tokens Blizzard does not name.
+-- ============================================================
+-- POWER TYPE OVERRIDE (resourceBarPowerBySpec)
+-- A druid in Cat/Bear, a Shadow priest or an Elemental shaman can keep the PLAYER's
+-- power bar on mana. db.resourceBarPowerBySpec = { [specID] = "MANA" }; a missing key
+-- is "Match Form" (the display power, the call with no powerType argument).
+-- ★ Keyed by spec ID, never the GetSpecialization() index: index 3 is Guardian,
+-- Shadow AND Augmentation at once. WoW Forever has one generic spec per class, so a
+-- druid there uses the fixed key "FOREVER" (a string, so it can never meet a spec ID).
+-- The class/spec IDs below are the only ones that get a choice; any other key in the
+-- table (an import from another class) is never read.
+-- ============================================================
+DF.BAR_POWER_SPECS = {
+    [102] = "DRUID", [103] = "DRUID", [104] = "DRUID", [105] = "DRUID",
+    [258] = "PRIEST",  -- Shadow: Insanity
+    [262] = "SHAMAN",  -- Elemental: Maelstrom
+}
+DF.BAR_POWER_FOREVER_KEY = "FOREVER"
+
+-- The player's key into resourceBarPowerBySpec, or nil when this spec has no choice.
+-- Cached; DF:InvalidateBarPowerSpec() drops it on a player spec change. A nil answer
+-- (spec not known yet at login) is never cached, so it is asked again next time.
+function DF:GetBarPowerSpecKey()
+    local key = DF._barPowerSpecKey
+    if key ~= nil then return key or nil end
+    if DF.IS_FOREVER then
+        local _, classToken = UnitClass("player")
+        key = (classToken == "DRUID") and DF.BAR_POWER_FOREVER_KEY or false
+    else
+        local index = C_SpecializationInfo and C_SpecializationInfo.GetSpecialization
+            and C_SpecializationInfo.GetSpecialization()
+        if not index then return nil end
+        local specID = C_SpecializationInfo.GetSpecializationInfo(index)
+        if not specID then return nil end
+        key = DF.BAR_POWER_SPECS[specID] and specID or false
+    end
+    DF._barPowerSpecKey = key
+    return key or nil
+end
+
+function DF:InvalidateBarPowerSpec()
+    DF._barPowerSpecKey = nil
+end
+
+-- The power type the resource bar (and its Text Designer power text) reads for this
+-- unit: nil = the display power (today's behaviour), else Enum.PowerType.Mana, "MANA".
+-- Player only -- Blizzard never shows another unit's off-form mana, and another
+-- player's spec is not readable. Branches only on non-secret data: DF.UnitIsUnit
+-- folds a secret answer to nil.
+function DF:GetBarPowerType(unit, db)
+    if not unit or not db then return nil end
+    local bySpec = db.resourceBarPowerBySpec
+    if type(bySpec) ~= "table" or next(bySpec) == nil then return nil end
+    if not DF.UnitIsUnit(unit, "player") then return nil end
+    local key = DF:GetBarPowerSpecKey()
+    if key == nil or bySpec[key] ~= "MANA" then return nil end
+    local mana = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
+    return mana, "MANA"
+end
+
 function DF:GetResourceBarColor(unit, db, classOverride, powerTokenOverride)
+    -- The player's own bar may be pinned to mana (resourceBarPowerBySpec): colour it
+    -- as mana too. Only when no preview override was handed in.
+    if not powerTokenOverride and unit then
+        local _, overrideToken = DF:GetBarPowerType(unit, db)
+        powerTokenOverride = overrideToken
+    end
     local mode = db.resourceBarColorMode
     if not mode then
         mode = db.resourceBarClassColor and "CLASS" or "POWER_TYPE"
@@ -8201,6 +8266,12 @@ DF._MainEventDispatcher = function(self, event, arg1)
         -- own concern (spec profile switch, resource bar colours, the player's dispel
         -- talents), and in a raid the others' events re-ran it mid-fight: a restyle of every
         -- frame's rows, plus a second one queued for the end of combat.
+        -- The power-bar override is keyed by spec: drop the cached key at once, so a
+        -- power event before the coalesced refresh already reads the new spec.
+        if (event ~= "PLAYER_SPECIALIZATION_CHANGED" or not arg1 or arg1 == "player")
+            and DF.InvalidateBarPowerSpec then
+            DF:InvalidateBarPowerSpec()
+        end
         if (event ~= "PLAYER_SPECIALIZATION_CHANGED" or not arg1 or arg1 == "player")
             and not DF._specTalentRefreshScheduled then
             DF._specTalentRefreshScheduled = true

@@ -5,6 +5,7 @@
 ### New Features
 
 - (Aura Designer) Debuff groups can now color their icon border by dispel type (Magic, Curse, Poison, Disease, Bleed), like the Debuffs bar. Turn on **Color by Dispel Type** in a debuff group's **Border** section; the colors come from **Display > Colors**.
+- (Resource Bar) New **Power Type** option for druids, Shadow priests and Elemental shamans: keep your own power bar on mana in every form. It's saved per specialization, under **Resource Bar > Settings**, and the power text follows the bar.
 
 ### Bug Fixes
 
