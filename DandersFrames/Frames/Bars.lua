@@ -417,8 +417,9 @@ function DF:ApplyResourceBarLayout(frame)
     -- Live value + fill colour (the only part the test path does differently).
     local unit = frame.unit
     if unit and UnitExists(unit) then
-        local power = UnitPower(unit)
-        local maxPower = UnitPowerMax(unit)
+        local pt = DF:GetBarPowerType(unit, db)
+        local power = UnitPower(unit, pt)
+        local maxPower = UnitPowerMax(unit, pt)
         bar:SetMinMaxValues(0, maxPower)
         DF.SetBarValue(bar, power, frame, db.resourceBarSmooth)
         local cr, cg, cb = DF:GetResourceBarColor(unit, db)
@@ -455,8 +456,9 @@ function DF:UpdateResourceBar(frame)
     end
     
     -- Get power values - check if they're secret values
-    local power = UnitPower(unit)
-    local maxPower = UnitPowerMax(unit)
+    local pt = DF:GetBarPowerType(unit, db)
+    local power = UnitPower(unit, pt)
+    local maxPower = UnitPowerMax(unit, pt)
     
     if maxPower then
         bar:SetMinMaxValues(0, maxPower)

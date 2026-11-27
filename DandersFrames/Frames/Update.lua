@@ -812,8 +812,10 @@ function DF:UpdateUnitFrame(frame, source)
 
     if frame.dfPowerBar then
         if showPower then
-            local power = UnitPower(unit)
-            local maxPower = UnitPowerMax(unit)
+            -- nil = display power; Mana when the player pinned the bar to mana.
+            local pt = DF:GetBarPowerType(unit, db)
+            local power = UnitPower(unit, pt)
+            local maxPower = UnitPowerMax(unit, pt)
 
             -- Secret value guard: UnitPowerMax/UnitPower return secret values for arena opponents
             -- SetMinMaxValues cannot handle secret values, so hide the bar when they appear
@@ -1186,8 +1188,10 @@ function DF:UpdatePower(frame)
     -- Only update if unit exists
     if not UnitExists(unit) then return end
     
-    local power = UnitPower(unit)
-    local maxPower = UnitPowerMax(unit)
+    -- nil = display power; Mana when the player pinned the bar to mana.
+    local pt = DF:GetBarPowerType(unit, db)
+    local power = UnitPower(unit, pt)
+    local maxPower = UnitPowerMax(unit, pt)
 
     -- Secret value guard: UnitPowerMax/UnitPower return secret values for arena opponents
     -- SetMinMaxValues cannot handle secret values, so hide the bar when they appear

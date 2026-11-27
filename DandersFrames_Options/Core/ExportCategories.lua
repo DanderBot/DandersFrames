@@ -231,6 +231,7 @@ DF.ExportCategories = {
         "resourceBarMatchAdjustFrameBorder",
         "resourceBarOrientation",
         "resourceBarPlacement",
+        "resourceBarPowerBySpec",
         "resourceBarReverseFill",
         "resourceBarShowBorder",
         "resourceBarShowDPS",

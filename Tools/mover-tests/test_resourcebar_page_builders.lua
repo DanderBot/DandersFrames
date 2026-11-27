@@ -185,6 +185,8 @@ local RESOURCE_SETTINGS = {
     { "checkbox", "Tanks",               "resourceBarShowTank",          30 },
     { "checkbox", "DPS",                 "resourceBarShowDPS",           30 },
     { "checkbox", "Show in Solo Mode",   "resourceBarShowInSoloMode",    30 },
+    -- resourceBarPowerBySpec, through custom get/set (keyed by the player's spec).
+    { "dropdown", "Power Type",          "(none)",                       55 },
 }
 -- ⚠ ONE CENSUS ROW FOR THIRTEEN: they come out of a loop over RB_CLASS_LIST.
 local RESOURCE_CLASS_FILTER = { { "checkbox", "(none)", "(none)", 25 } }
@@ -380,6 +382,96 @@ end
 -- ============================================================
 -- 7. ZERO NEW LOCALE STRINGS
 -- ============================================================
+-- ============================================================
+-- POWER TYPE (resourceBarPowerBySpec): the Settings card's dropdown, lifted and
+-- run against stubs -- its options, get/set and visibility are behaviour.
+-- ============================================================
+print("-- Resource Bar page: the Power Type dropdown (mana in forms)")
+do
+    local head = "local function BuildResourceSettingsGroup(tools2)"
+    local a = SRC:find(head, 1, true)
+    local b = a and SRC:find("\n        end\n", a, true)
+    check(a ~= nil and b ~= nil, "lift: BuildResourceSettingsGroup")
+    if a and b then
+        local chunk = SRC:sub(a, b + #"\n        end") .. "\nreturn BuildResourceSettingsGroup"
+        local specKey = 103
+        local dropdown, watched
+        local db = { resourceBarPowerBySpec = {} }
+        local page = {}
+        local DFs = {
+            BAR_POWER_SPECS = { [102] = "DRUID", [103] = "DRUID", [104] = "DRUID", [105] = "DRUID",
+                                [258] = "PRIEST", [262] = "SHAMAN" },
+            BAR_POWER_FOREVER_KEY = "FOREVER",
+        }
+        function DFs:GetBarPowerSpecKey() return specKey end
+        function DFs:UpdateAllFrames() end
+        function DFs:UpdateAllPowerEventRegistration() end
+        function DFs:WatchBarPowerSpec(w, fn) watched = { w = w, fn = fn } end
+        local GUIs = { SelectedMode = "party" }
+        function GUIs:CreateCheckbox() return {} end
+        function GUIs:CreateDropdown(_, label, options, dbT, dbK, cb, get, set)
+            local w = { label = label, options = options, dbT = dbT, dbK = dbK, cb = cb, get = get, set = set }
+            function w:RebuildOptions(o) self.options = o end
+            if label == "Power Type" then dropdown = w end
+            return w
+        end
+        local fn, err = loadstring(chunk, "=BuildResourceSettingsGroup")
+        check(fn ~= nil, "lift: parses (" .. tostring(err) .. ")")
+        if fn then
+            setfenv(fn, setmetatable({
+                DF = DFs, GUI = GUIs, db = db, self = page,
+                L = setmetatable({}, { __index = function(_, k) return k end }),
+                _G = { MANA = "Mana", INSANITY = "Insanity", MAELSTROM = "Maelstrom" },
+            }, { __index = _G }))
+            local build = fn()
+            local group = { AddWidget = function(_, w) return w end }
+            build({ group = group, parent = {}, refreshStates = function() end })
+            check(dropdown ~= nil, "the Settings card builds a Power Type dropdown")
+            if dropdown then
+                eq(dropdown.dbT, nil, "...through custom get/set, never a raw db key")
+                eq(dropdown.options.MATCH, "Match Form", "druid: the default reads Match Form")
+                eq(dropdown.options.MANA, "Mana", "druid: the other choice reads Mana")
+                eq(dropdown.get(), "MATCH", "an empty table reads as Match Form")
+                dropdown.set("MANA")
+                eq(db.resourceBarPowerBySpec[103], "MANA", "choosing Mana stores it under the spec ID")
+                eq(dropdown.get(), "MANA", "...and reads back")
+                specKey = 104
+                eq(dropdown.get(), "MATCH", "another spec keeps its own choice")
+                specKey = 103
+                dropdown.set("MATCH")
+                eq(db.resourceBarPowerBySpec[103], nil, "choosing Match Form clears the key (sparse)")
+                eq(next(db.resourceBarPowerBySpec), nil, "...leaving the table empty")
+                check(not dropdown.hideOn(), "shown for a druid on the party page")
+                specKey = 258
+                dropdown.refreshContent(dropdown)
+                eq(dropdown.options.MATCH, "Insanity", "Shadow: the default reads Insanity")
+                specKey = 262
+                dropdown.refreshContent(dropdown)
+                eq(dropdown.options.MATCH, "Maelstrom", "Elemental: the default reads Maelstrom")
+                specKey = "FOREVER"
+                dropdown.refreshContent(dropdown)
+                eq(dropdown.options.MATCH, "Match Form", "Forever druid: Match Form")
+                specKey = nil
+                check(dropdown.hideOn(), "hidden for a spec with no choice (a warrior)")
+                local before = next(db.resourceBarPowerBySpec)
+                dropdown.set("MANA")
+                eq(next(db.resourceBarPowerBySpec), before, "...and a write without a spec stores nothing")
+                check(watched and watched.w == dropdown, "the dropdown is watched for a spec swap")
+            end
+            -- A unit frame page for another unit: the override is player-only.
+            page.dfUFUnit = "target"
+            dropdown = nil
+            specKey = 103
+            build({ group = group, parent = {}, refreshStates = function() end })
+            check(dropdown and dropdown.hideOn(), "hidden on the target's unit frame page")
+            page.dfUFUnit = "player"
+            dropdown = nil
+            build({ group = group, parent = {}, refreshStates = function() end })
+            check(dropdown and not dropdown.hideOn(), "shown on the player's unit frame page")
+        end
+    end
+end
+
 print("-- Resource Bar page: every locale string the page asks for already ships")
 do
     local ENUS = options_file_source("../DandersFrames/Locales/enUS.lua")

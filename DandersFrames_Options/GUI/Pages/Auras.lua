@@ -2259,6 +2259,49 @@ function DF._SetupGUIPagesPart3(GUI, CreateCategory, CreateSubTab, BuildPage, L,
             group:AddWidget(GUI:CreateCheckbox(parent, L["DPS"], db, "resourceBarShowDPS", function() DF:UpdateAllFrames() end), 30)
             local showInSolo = group:AddWidget(GUI:CreateCheckbox(parent, L["Show in Solo Mode"], db, "resourceBarShowInSoloMode", function() DF:UpdateAllFrames() end), 30)
             showInSolo.hideOn = function() return GUI.SelectedMode == "raid" end
+
+            -- ★ POWER TYPE (resourceBarPowerBySpec): keep the PLAYER's own bar on mana in
+            -- Cat/Bear Form, as Shadow or as Elemental. Saved per spec ID in this mode's
+            -- table (DF:GetBarPowerType, Core.lua). "MATCH" is never stored: choosing it
+            -- writes nil, so the table stays sparse. Hidden for a spec with no choice, and
+            -- on a unit frame page for any unit but the player (the override is player-only).
+            -- The option list and the caption follow the CURRENT spec: refreshContent
+            -- rebuilds them on every RefreshStates, and a spec swap while the page is open
+            -- re-runs RefreshStates (DF.WatchBarPowerSpec below).
+            local function PowerSpecOptions()
+                local key = DF:GetBarPowerSpecKey()
+                local class = key == DF.BAR_POWER_FOREVER_KEY and "DRUID" or DF.BAR_POWER_SPECS[key]
+                local matchLabel = L["Match Form"]
+                if class == "PRIEST" then
+                    matchLabel = _G.INSANITY or L["Insanity"]
+                elseif class == "SHAMAN" then
+                    matchLabel = _G.MAELSTROM or L["Maelstrom"]
+                end
+                return { MATCH = matchLabel, MANA = _G.MANA or L["Mana"], _order = { "MATCH", "MANA" } }
+            end
+            local powerSpec = group:AddWidget(GUI:CreateDropdown(parent, L["Power Type"], PowerSpecOptions(), nil, nil,
+                function() DF:UpdateAllFrames() end,
+                function()
+                    local key = DF:GetBarPowerSpecKey()
+                    local t = db.resourceBarPowerBySpec
+                    return (key ~= nil and type(t) == "table" and t[key] == "MANA") and "MANA" or "MATCH"
+                end,
+                function(value)
+                    local key = DF:GetBarPowerSpecKey()
+                    if key == nil then return end
+                    if type(db.resourceBarPowerBySpec) ~= "table" then db.resourceBarPowerBySpec = {} end
+                    db.resourceBarPowerBySpec[key] = (value == "MANA") and "MANA" or nil
+                end), 55)
+            powerSpec.tooltip = L["Saved for your current specialization. Match Form follows your form: Energy in Cat Form, Rage in Bear Form. Mana keeps the bar on mana in every form."]
+            local ufUnit = rawget(self, "dfUFUnit")
+            powerSpec.hideOn = function()
+                if ufUnit and ufUnit ~= "player" then return true end
+                return DF:GetBarPowerSpecKey() == nil
+            end
+            powerSpec.refreshContent = function(w)
+                if w.RebuildOptions then w:RebuildOptions(PowerSpecOptions()) end
+            end
+            if DF.WatchBarPowerSpec then DF:WatchBarPowerSpec(powerSpec, tools2.refreshStates) end
         end
 
         -- Which roles get a bar, in the ticks' own words. Nothing is said about
@@ -3632,4 +3675,35 @@ function DF._SetupGUIPagesPart3(GUI, CreateCategory, CreateSubTab, BuildPage, L,
     -- name made this the obvious place to look for buff filtering -- which it is not.
     local pageBuffs = CreateSubTab("auras", "auras_buffs", L["Buff Bar"])
     DF._SetupGUIPagesPart4(GUI, CreateCategory, CreateSubTab, BuildPage, L, AddColorsPageLink, CreateCopyButton, pagePinnedFrames, pageBuffs, pageIcons)
+end
+-- The resource bar's Power Type dropdown (resourceBarPowerBySpec) follows the
+-- player's CURRENT spec. A spec swap while the page is open re-runs the page's
+-- RefreshStates, so the dropdown's caption, options and visibility follow at once.
+-- One watcher for every built copy (party, raid, each unit frame page); weak keys,
+-- so a disposed page's widget is simply dropped.
+function DF:WatchBarPowerSpec(widget, refresh)
+    if not (widget and type(refresh) == "function") then return end
+    local watch = DF._barPowerSpecWatch
+    if not watch then
+        watch = { widgets = setmetatable({}, { __mode = "k" }) }
+        DF._barPowerSpecWatch = watch
+        local f = CreateFrame("Frame")
+        f:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+        f:SetScript("OnEvent", function(_, _, unit)
+            if unit and unit ~= "player" then return end
+            if DF.InvalidateBarPowerSpec then DF:InvalidateBarPowerSpec() end
+            if watch.pending then return end
+            watch.pending = true
+            -- Let the spec info settle (the core refresh coalesces the same burst).
+            C_Timer.After(0.2, function()
+                watch.pending = false
+                if DF.InvalidateBarPowerSpec then DF:InvalidateBarPowerSpec() end
+                for w, fn in pairs(watch.widgets) do
+                    local host = w.GetParent and w:GetParent()
+                    if host and host:IsVisible() then pcall(fn) end
+                end
+            end)
+        end)
+    end
+    watch.widgets[widget] = refresh
 end

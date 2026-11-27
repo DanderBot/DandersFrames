@@ -2649,6 +2649,11 @@ DF.PartyDefaults = {
     -- behaviour, so true is what every upgrading profile already looks like. False
     -- here would have silently lengthened every matched bar on upgrade.
     resourceBarMatchAdjustFrameBorder = true,
+    -- Power bar type per specialization, for the PLAYER's own bar only
+    -- (DF:GetBarPowerType in Core.lua): { [specID] = "MANA" }, WoW Forever druids
+    -- under the fixed key "FOREVER". Sparse -- a missing key is "Match Form", the
+    -- display power. Raw tokens, never localized.
+    resourceBarPowerBySpec = {},
     -- OVER draws the bar on top of a full-size health bar; BOTTOM / TOP / LEFT / RIGHT give
     -- it a strip along that side, and the health bar stops at the strip on frames that carry
     -- one (DF:GetResourceBarRoomEdge, DF:GetHealthBarInsets in Frames/HealthRect.lua).
