@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- (Debuffs) With **Highlight Important Debuffs** making important debuffs bigger (**Size Step**), a row where every debuff is important now holds your **Icons Per Row** instead of wrapping one early. Raid frames set to 3 per row showed bigger debuffs 2 per row on players whose debuffs were all boss or role debuffs. (by Krathe)
+
 ## [6.1.0]
 
 ### New Features
