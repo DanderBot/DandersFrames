@@ -1165,7 +1165,9 @@ function R:FeedPower(f)
     local unit = f.unit
     if not (unit and UnitExists and UnitExists(unit)) then return end
     local db = K.DB(f)
-    local cur, mx = UnitPower(unit), UnitPowerMax(unit)
+    -- The player's bar may be pinned to mana (DF:GetBarPowerType); nil = display power.
+    local pt = DF.GetBarPowerType and DF:GetBarPowerType(unit, db) or nil
+    local cur, mx = UnitPower(unit, pt), UnitPowerMax(unit, pt)
     local r, g, b = 0, 0.5, 1
     if DF.GetResourceBarColor then r, g, b = DF:GetResourceBarColor(unit, db) end
     R.PutValues(list, 0, mx, cur)

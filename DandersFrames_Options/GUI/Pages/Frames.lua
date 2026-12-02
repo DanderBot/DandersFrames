@@ -949,7 +949,28 @@ function DF._SetupGUIPagesPart2(GUI, CreateCategory, CreateSubTab, BuildPage, L,
             text = L["Create separate frame groups to pin specific players like tanks, healers, or key raid members, or to track NPC frames. Add players using the Members tab."],
         })
         Add(pinnedIntro, pinnedIntro.layoutHeight, "both")
-        
+
+        -- Live STATE note: "Disable in PvP" (default on) pauses every pinned set in
+        -- arenas and battlegrounds, and nothing else on screen says so. Shown only
+        -- while the pause is in effect; the runtime calls onPvPPauseChanged on
+        -- zone-in/out and the checkbox below refreshes it directly.
+        local pinnedPvPNote = GUI:CreateInfoBanner(self.child, {
+            tone = "caution", notice = true, dismissKey = "pinned_pvp_paused",
+            text = L["Pinned frames are paused in arenas and battlegrounds. Untick Disable in PvP to use them here."],
+        })
+        pinnedPvPNote.hideOn = function()
+            return not (DF.PinnedFrames and DF.PinnedFrames.IsPvPPaused and DF.PinnedFrames:IsPvPPaused())
+        end
+        Add(pinnedPvPNote, pinnedPvPNote.layoutHeight, "both")
+        if DF.PinnedFrames then
+            DF.PinnedFrames.onPvPPauseChanged = function()
+                local page = pagePinnedFrames
+                if page and page.RefreshStates and (not page.IsVisible or page:IsVisible()) then
+                    page:RefreshStates()
+                end
+            end
+        end
+
         -- Tab container
         tabContainer = CreateFrame("Frame", nil, self.child)
         tabContainer:SetSize(560, 32)
@@ -1808,9 +1829,13 @@ function DF._SetupGUIPagesPart2(GUI, CreateCategory, CreateSubTab, BuildPage, L,
         dpvpCB:SetScript("OnClick", function(s)
             SetDisableInPvP(s:GetChecked() and true or false)
             -- Re-evaluate visibility for the live mode (debounced + combat-safe).
-            if DF.PinnedFrames and IsEditingActiveMode() and DF.PinnedFrames.RequestProcessAllSets then
+            -- Not gated on the edited mode: the write above covers both modes, so
+            -- the live mode's pause changed either way.
+            if DF.PinnedFrames and DF.PinnedFrames.RequestProcessAllSets then
                 DF.PinnedFrames:RequestProcessAllSets()
             end
+            -- The "paused in PvP" note at the top of the page follows the box.
+            self:RefreshStates()
         end)
         dpvpCB:SetScript("OnEnter", function(s)
             GUI:ShowTooltip(s, {

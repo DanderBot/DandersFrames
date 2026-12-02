@@ -17,7 +17,8 @@ local NS = ...
 
 local saved = {
     DandersFrames = DandersFrames, CreateFrame = CreateFrame, C_AddOns = C_AddOns,
-    C_Timer = C_Timer, ReloadUI = ReloadUI, DandersFramesDB_v2 = DandersFramesDB_v2,
+    C_Timer = C_Timer, ReloadUI = ReloadUI, UnitGUID = UnitGUID,
+    ADDON_INTERFACE_VERSION = ADDON_INTERFACE_VERSION, DandersFramesDB_v2 = DandersFramesDB_v2,
 }
 C_Timer = { After = function(_, fn) fn() end }
 ReloadUI = function() end
@@ -65,13 +66,40 @@ CreateFrame = function() return Frame() end
 DF.db = { unitframes = deepcopy(UF.ProfileDefaults) }
 UF.frames = {}
 
-local addon = { exists = true, loaded = true, enabled = true }
+-- enabled = ticked for THIS character, elsewhere = ticked for another one. Like the
+-- game, a nil character asks about all of them (0 none / 1 some / 2 all) and the
+-- AddOns list keys this character by its GUID. reason = why it won't load while
+-- ticked here (nil = it would load).
+local PLAYER_GUID = "Player-1-0000ABCD"
+UnitGUID = function(unit) return unit == "player" and PLAYER_GUID or nil end
+ADDON_INTERFACE_VERSION = "Out of date"
+local addon = { exists = true, loaded = true, enabled = true, elsewhere = false, reason = nil }
 C_AddOns = {
     DoesAddOnExist = function(name) return name == "DandersFrames_UnitFrames" and addon.exists end,
     IsAddOnLoaded = function(name) return name == "DandersFrames_UnitFrames" and addon.loaded end,
-    GetAddOnEnableState = function(name) return (name == "DandersFrames_UnitFrames" and addon.enabled) and 2 or 0 end,
-    EnableAddOn = function() addon.enabled = true end,
-    DisableAddOn = function() addon.enabled = false end,
+    GetAddOnEnableState = function(name, character)
+        if name ~= "DandersFrames_UnitFrames" then return 0 end
+        if character == nil then
+            local n = (addon.enabled and 1 or 0) + (addon.elsewhere and 1 or 0)
+            return (n == 2 and 2) or (n == 1 and 1) or 0
+        end
+        if character == PLAYER_GUID then return addon.enabled and 2 or 0 end
+        return addon.elsewhere and 2 or 0
+    end,
+    IsAddOnLoadable = function(name, character)
+        if character ~= PLAYER_GUID or not addon.enabled then return false, "DISABLED" end
+        if addon.reason then return false, addon.reason end
+        return true, nil
+    end,
+    -- No character = every character, as UFO.SetEnabled calls it.
+    EnableAddOn = function(_, character)
+        addon.enabled = true
+        if character == nil then addon.elsewhere = true end
+    end,
+    DisableAddOn = function(_, character)
+        addon.enabled = false
+        if character == nil then addon.elsewhere = false end
+    end,
 }
 
 local collapsed = {}
@@ -187,6 +215,20 @@ do
     addon.enabled = true
     off, why = E.player.disabled()
     check(off and why == "Reload to finish turning on Unit Frames.", "on, not reloaded: greyed until the reload")
+
+    -- Ticked for another character only: off HERE, and the row says where to look.
+    addon.enabled, addon.elsewhere = false, true
+    off, why = E.player.disabled()
+    eq(why, "Unit Frames is turned off for this character in the AddOns list.",
+       "off here, on elsewhere: greyed, pointing at the AddOns list")
+    check(off, "...and greyed")
+
+    -- Ticked here but the game won't load it: the game's reason, not a reload.
+    addon.enabled, addon.elsewhere, addon.reason = true, false, "INTERFACE_VERSION"
+    off, why = E.player.disabled()
+    eq(why, "Unit Frames couldn't load: Out of date.", "on, not loadable: the game's reason")
+    check(off, "...and greyed")
+    addon.reason = nil
     DF.UnitFrames = held
     UF:GetStoredUnit("pet").source = nil
     check(UFO ~= nil, "off: the pages file loaded")
@@ -248,6 +290,7 @@ end
 
 -- By name, not pairs(saved): a global that was nil before has no key in
 -- `saved`, and pairs would leave this file's stub behind for the next suite.
-for _, k in ipairs({ "DandersFrames", "CreateFrame", "C_AddOns", "C_Timer", "ReloadUI", "DandersFramesDB_v2" }) do
+for _, k in ipairs({ "DandersFrames", "CreateFrame", "C_AddOns", "C_Timer", "ReloadUI", "DandersFramesDB_v2",
+                     "UnitGUID", "ADDON_INTERFACE_VERSION" }) do
     _G[k] = saved[k]
 end

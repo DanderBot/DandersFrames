@@ -257,6 +257,10 @@ function UFO.SetTestMode(on) return P:SetTestMode(on) end
 function UFO.ToggleTestMode() return UFO.SetTestMode(not UFO.IsTestModeOn()) end
 function UFO.IsInstalled() return true end
 function UFO.IsEnabled() return true end
+-- The real one lives in Pages.lua (tested in test_uf_pages.lua); here, the line the
+-- mode passes through as its reason.
+local notLoadedReason = "Reload to finish turning on Unit Frames."
+function UFO.NotLoadedReason() return notLoadedReason end
 UFO.pagesByUnit = { player = { absorbs = "uf_player_absorbs", castbar = "uf_player_castbar", buffs = "uf_player_buffs" } }
 function UFO.FirstPageOf(u) return "uf_" .. u .. "_frame" end
 
@@ -470,7 +474,14 @@ DF.UnitFrames = nil
 local ok, why = DF:IsTestModeAvailable("units")
 eq(ok, false, "not loaded: unavailable")
 eq(why, "Reload to finish turning on Unit Frames.", "...enabled but waiting for a reload says so")
+notLoadedReason = "Unit Frames is turned off for this character in the AddOns list."
+ok, why = DF:IsTestModeAvailable("units")
+eq(why, notLoadedReason, "...off for this character says so")
+notLoadedReason = "Unit Frames couldn't load: Out of date."
+ok, why = DF:IsTestModeAvailable("units")
+eq(why, notLoadedReason, "...a load failure gives the game's reason")
 UFO.IsEnabled = function() return false end
+notLoadedReason = nil
 ok, why = DF:IsTestModeAvailable("units")
 eq(why, "Unit Frames is not loaded.", "...switched off says so")
 DF.UnitFrames = UF

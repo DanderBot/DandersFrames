@@ -3575,13 +3575,19 @@ end
 -- icon early: "Icons Per Row" set to 3 lays out 2+1. Reported as the debuff preview
 -- mis-flowing (Aphoex 7); it is equally wrong on live frames, the preview is just where you
 -- see it. Returns the slack to add to the cap: rounding headroom plus the widest styled
--- cell's overhang.
+-- cell's overhang, once per cell the line holds (`perLine`). A whole line of styled cells
+-- is common, not a corner case: in a raid the boss and role debuffs are often every debuff
+-- a player has, and an allowance for one overhang still wrapped that line a whole icon
+-- early (3 per row laid out as 2+2+...).
 -- ☠☠ CLAMPED, AND THE CLAMP IS THE WHOLE SAFETY ARGUMENT. Slack must stay strictly under
 -- one full extra cell (`sx + spX`), or a row of PLAIN icons — the case where the styled aura
 -- simply is not up right now — would fit one more icon than the user asked for. Widening a
 -- cap can only ever cause that failure, so the bound is what makes this safe rather than a
--- trade of one bug for another.
-local function flowLineSlack(sx, spX, records)
+-- trade of one bug for another. A mixed line is wider than a plain one, so it can never fit
+-- more than the plain line does. Where `perLine` overhangs exceed the bound (many per row,
+-- large scale), no single cap fits both a full styled line and a plain one; the clamp keeps
+-- the plain guarantee and a full styled line wraps early.
+local function flowLineSlack(sx, spX, records, perLine)
     local styleExtra = 0
     if type(records) == "table" then
         for _, r in ipairs(records) do
@@ -3593,8 +3599,10 @@ local function flowLineSlack(sx, spX, records)
             end
         end
     end
+    local n = tonumber(perLine) or 1
+    if n < 1 then n = 1 end
     -- Half an icon absorbs pixel rounding and the border inset; see the note this replaces.
-    return math.min(sx * 0.5 + styleExtra, sx + spX - 0.5)
+    return math.min(sx * 0.5 + styleExtra * n, sx + spX - 0.5)
 end
 
 local function applyContainerLayout(c, handle)
@@ -3612,7 +3620,8 @@ local function applyContainerLayout(c, handle)
     -- one icon early. Half an icon of headroom absorbs the rounding yet stays well under
     -- the (sx + spX) a whole extra icon would need — so exactly `wrap` icons fit per row.
     -- ★ Slack now also covers a record-styled cell's overhang — see flowLineSlack.
-    local headroom = flowLineSlack(sx, spX, config.filter)
+    local headroom = flowLineSlack(sx, spX, config.filter,
+        (not G.verticalPrimary and wrap >= 1) and wrap or 1)
     local rowWidth
     if G.verticalPrimary then
         rowWidth = sx + headroom
@@ -5575,7 +5584,8 @@ local function flowSlotsIntoBox(box, anchorFrame, slots, count, config, pp)
     -- overhang of a record-styled cell too. ☠ This is the entry point the AD canvas and the
     -- Indicator Info probe measure through, so a cap that disagreed with the live one would
     -- make every one of them flow differently from what renders.
-    local headroom = flowLineSlack(G.sx, G.spX, config and config.filter)
+    local headroom = flowLineSlack(G.sx, G.spX, config and config.filter,
+        (not G.verticalPrimary and wrap >= 1) and wrap or 1)
     local rowWidth
     if G.verticalPrimary then
         rowWidth = G.sx + headroom

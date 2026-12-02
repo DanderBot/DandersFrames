@@ -405,11 +405,14 @@ L["TOT"] = true
 L["ToT"] = true
 L["Turn off %s to change this"] = true
 L["Turn on %s to change this"] = true
+L["Turn On and Reload"] = true
 L["Turn on Show Border to use this"] = true
 L["Turn on Unit Frames first."] = true
 L["Turning Unit Frames on or off requires a UI reload to take effect.\n\nReload now?"] = true
 L["Turning it on or off stays separate on each frame."] = true
+L["Unit Frames couldn't load: %s."] = true
 L["Unit Frames handles the Blizzard player frame."] = true
+L["Unit Frames is turned off for this character in the AddOns list."] = true
 L["Unit Icons"] = true
 L["Unlink"] = true
 L["Unlink %s and %s?\n\nBoth keep their settings as they are now. They just stop changing together."] = true
@@ -1674,6 +1677,7 @@ L["Manage Filters"] = true
 L["Manage modules"] = true
 L["Manage Profiles"] = true
 L["Mark of the Wild (Druid)"] = true
+L["Match Form"] = true
 L["Match Health Bar Height"] = true
 L["Match Health Bar Width"] = true
 L["Keeps the resource bar exactly as long as the health bar, following the frame when it resizes. The matched size slider greys out while this is on; Thickness stays yours. Because the bar is pinned by its ends, the Anchor only takes effect along the other axis."] = true
@@ -2690,6 +2694,7 @@ L["Replace character names with custom nicknames on party and raid frames."] = t
 L["Request"] = true
 L["Rule #%d (%s) is higher in the list and already matches these names, so this rule never applies. Move it above #%d to use it."] = true
 L["Rules are checked top to bottom — the first one that matches a name wins. Drag a row by its grip to change priority."] = true
+L["Saved for your current specialization. Match Form follows your form: Energy in Cat Form, Rage in Bear Form. Mana keeps the bar on mana in every form."] = true
 L["Saved Nicknames"] = true
 L["Share now"] = true
 L["Share via"] = true
@@ -3923,4 +3928,6 @@ L["Shows your pet's frame through Frame Fade while it is Content or Unhappy."] =
 L["Without Separate Combat Fade, the frame shows at full opacity instead."] = true
 -- Settings search: the note over a page the side menu's filter found nothing on.
 L["Nothing on this page matches."] = true
+-- Pinned Frames page: note while pinned frames are paused for PvP.
+L["Pinned frames are paused in arenas and battlegrounds. Untick Disable in PvP to use them here."] = true
 --@end-do-not-package@
