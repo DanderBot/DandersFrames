@@ -5012,7 +5012,10 @@ end
 -- is a plain DF frame (non-secret rect): pixel-snap is fine HERE.
 local function layoutMissingStrip(frame, db, strip, cellCount)
     local size = missingBadgeSizeFor(db)
-    local w = cellCount * size + math.max(0, cellCount - 1) * MISSING_BADGE_GAP
+    -- The gap the cells are actually placed with (pp-quantized by missingPitchFor),
+    -- not the raw constant: a strip a fraction wider than its cells shifts a
+    -- CENTER / RIGHT anchor off the cells it is meant to centre.
+    local w = cellCount * size + math.max(0, cellCount - 1) * (missingPitchFor(db, size) - size)
     strip:SetSize(math.max(w, 1), size)
     strip:SetScale(db.missingBuffIconScale or 1.5)
     local anchor = db.missingBuffIconAnchor or "CENTER"
@@ -5027,6 +5030,193 @@ local function layoutMissingStrip(frame, db, strip, cellCount)
     -- not (an old import, a hand-edited SavedVariables). Keep equal to Config's
     -- missingBuffIconFrameLevel.
     strip:SetFrameLevel(math.max(0, frame:GetFrameLevel() + (db.missingBuffIconFrameLevel or 60)))
+end
+
+-- ============================================================
+-- MISSING-BUFF PACKING (out of combat only) -- bug #1149
+-- The read-free cells sit on FIXED slots, (i-1) * pitch from the strip's left, and the
+-- strip is sized + anchored for EVERY tracked buff. With four tracked and one missing,
+-- the lone badge sits wherever its slot happens to be instead of on the anchor. In
+-- combat that is the price of zero aura reads. OUT of combat the reads are legal, so:
+-- ask each tracked buff "is any of your ids (every rank) on this unit?", put the
+-- missing cells first (contiguous, tracked order) and size + anchor the strip for the
+-- MISSING count, so LEFT / CENTER / RIGHT lay out around what is actually drawn.
+--   * Present cells are NOT hidden: they sit after the missing ones, past the strip's
+--     sized width. Their badge is pushed out of its clip window by the buff's own
+--     button, so they draw nothing. If that buff drops IN combat, the read-free
+--     mechanism still shows its badge -- right after the missing group, so the strip
+--     is merely one cell off-centre until combat ends.
+--   * No reset to fixed slots on entering combat, deliberately: fixed slots bring back
+--     the very gaps this fixes, and the packed order already degrades gracefully. A
+--     buff cast mid-combat leaves a gap where its badge was, until combat ends.
+--   * ANY secret, failed or unanswerable read aborts the pass and leaves the current
+--     layout untouched (fixed slots, or the last packed state).
+--   * Repacks: UNIT_AURA on a roster unit (coalesced, 0.25s), and every out-of-combat
+--     drive pass (roster / unit change / settings / leaving combat, which re-drives
+--     every frame via UpdateAllMissingBuffIcons).
+-- State lives on the frame (dfMissingTracked, dfMissingPackedCount) and on each cell
+-- handle (dfMissingPresent). No per-event allocation: the pending sets and the answer
+-- scratch are reused.
+-- ============================================================
+local MissingPack = { pending = {}, units = {}, scratch = {}, scheduled = false, DELAY = 0.25 }
+DF._MissingPack = MissingPack   -- tests / debug
+
+-- Is any id of this tracked entry on the unit? true / false, or nil = can't tell
+-- (no API, an error, a secret answer). The paladin's own-blessing cell
+-- (filter HELPFUL|PLAYER) only counts a blessing the player cast.
+function MissingPack.present(unit, info)
+    local api = C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID
+    if type(api) ~= "function" then return nil end
+    local ids = info[1]
+    local list = type(ids) == "table"
+    local ownOnly = info.filter ~= nil and info.filter:find("PLAYER", 1, true) ~= nil
+    for i = 1, (list and #ids or 1) do
+        local ok, aura = pcall(api, unit, list and ids[i] or ids)
+        if not ok or (issecretvalue and issecretvalue(aura)) then return nil end
+        if aura ~= nil then
+            if type(aura) ~= "table" then return nil end
+            if not ownOnly then return true end
+            local mine = aura.isFromPlayerOrPlayerPet
+            if issecretvalue and issecretvalue(mine) then return nil end
+            if mine == nil then
+                local src = aura.sourceUnit
+                if issecretvalue and issecretvalue(src) then return nil end
+                mine = src == "player" or src == "pet"
+            end
+            if mine then return true end
+        end
+    end
+    return false
+end
+
+-- Answer every tracked entry into the scratch (index-aligned with tracked). Returns
+-- the missing count + the scratch, or nil on the first unanswerable entry -- nothing
+-- has been written to the cells yet, so an abort changes nothing.
+function MissingPack.scan(unit, tracked)
+    local answers, missing = MissingPack.scratch, 0
+    for i = 1, #tracked do
+        local p = MissingPack.present(unit, tracked[i])
+        if p == nil then return nil end
+        answers[i] = p
+        if not p then missing = missing + 1 end
+    end
+    return missing, answers
+end
+
+-- Slot (0-based) for the cell at tracked index i: fixed unless the frame holds a
+-- packed state with 0 < missing < n, then missing cells first and present after.
+-- nextMissing / nextPresent are the running counters (the caller threads them).
+function MissingPack.slot(i, present, packed, nextMissing, nextPresent)
+    if not packed then return i - 1, nextMissing, nextPresent end
+    if present then return nextPresent, nextMissing, nextPresent + 1 end
+    return nextMissing, nextMissing + 1, nextPresent
+end
+
+-- Position every cell and size + anchor the strip for what it shows.
+function MissingPack.place(frame, db, strip, tracked, cells)
+    local n = #tracked
+    local m = frame.dfMissingPackedCount
+    local packed = m ~= nil and m > 0 and m < n
+    local size = missingBadgeSizeFor(db)
+    local pitch = missingPitchFor(db, size)
+    local spill = missingAnimSpill(db, size)
+    local nextMissing, nextPresent = 0, packed and m or 0
+    for i = 1, n do
+        local h = cells[tracked[i][2]]
+        if h then
+            local slot
+            slot, nextMissing, nextPresent = MissingPack.slot(i, h.dfMissingPresent, packed, nextMissing, nextPresent)
+            h:ClearAllPoints()
+            -- Shift the (spill-enlarged) window left by the spill so the CENTRED badge
+            -- still lands on the badge-pitch grid -- icon position unchanged, window grows.
+            h:SetPoint("LEFT", strip, "LEFT", slot * pitch - spill, 0)
+        end
+    end
+    layoutMissingStrip(frame, db, strip, packed and m or n)
+end
+
+-- Back to fixed slots (unit moved / cells rebuilt): the packed answers belonged to
+-- the old unit or the old cells.
+function MissingPack.reset(frame, db, strip, tracked, cells)
+    if frame.dfMissingPackedCount == nil then return end
+    frame.dfMissingPackedCount = nil
+    if cells then
+        for _, h in pairs(cells) do h.dfMissingPresent = nil end
+        if strip and tracked then MissingPack.place(frame, db, strip, tracked, cells) end
+    end
+end
+
+function MissingPack.packFrame(frame)
+    local cells, tracked, strip = frame.missingFactory, frame.dfMissingTracked, frame.missingBuffStrip
+    if not (cells and tracked and strip) or #tracked < 2 then return end
+    if InCombatLockdown() then return end
+    if frame.dfIsTestFrame or DF.testMode or DF.raidTestMode
+        or (DF.AuraContainer and DF.AuraContainer._testMode) then return end
+    local unit = frame.unit
+    if not unit or not UnitExists(unit) then return end
+    -- The API answers nil for a unit the client can't see (another map): that is
+    -- "don't know", not "missing".
+    if UnitIsVisible then
+        local vis = UnitIsVisible(unit)
+        if not vis or (issecretvalue and issecretvalue(vis)) then return end
+    end
+    local db = DF:GetFrameDB(frame)
+    if not (db and db.missingBuffIconEnabled) then return end
+    local missing, answers = MissingPack.scan(unit, tracked)
+    if not missing then
+        if DF:DebugActive("AURAROW") then
+            DF:Debug("AURAROW", "missing buff: pack skipped on %s (an aura read was secret or failed)", tostring(unit))
+        end
+        return
+    end
+    local changed = frame.dfMissingPackedCount ~= missing
+    for i = 1, #tracked do
+        local h = cells[tracked[i][2]]
+        if h and h.dfMissingPresent ~= answers[i] then
+            h.dfMissingPresent = answers[i]
+            changed = true
+        end
+    end
+    if not changed then return end
+    frame.dfMissingPackedCount = missing
+    MissingPack.place(frame, db, strip, tracked, cells)
+end
+
+local function missingPackUnitFrame(frame)
+    if frame.unit and MissingPack.units[frame.unit] then MissingPack.packFrame(frame) end
+end
+
+function MissingPack.flush()
+    MissingPack.scheduled = false
+    if not InCombatLockdown() then
+        for frame in pairs(MissingPack.pending) do MissingPack.packFrame(frame) end
+        if next(MissingPack.units) then
+            if DF.IteratePartyFrames then DF:IteratePartyFrames(missingPackUnitFrame) end
+            if DF.IterateRaidFrames then DF:IterateRaidFrames(missingPackUnitFrame) end
+            if DF.IteratePinnedFrames then DF.IteratePinnedFrames(missingPackUnitFrame) end
+        end
+    end
+    wipe(MissingPack.pending)
+    wipe(MissingPack.units)
+end
+
+-- Queue a pack for a frame and/or every frame showing a unit. Out of combat only;
+-- one coalesced pass per DELAY however many aura events land.
+function MissingPack.request(frame, unit)
+    if InCombatLockdown() then return end
+    if frame then MissingPack.pending[frame] = true end
+    if unit then MissingPack.units[unit] = true end
+    if not MissingPack.scheduled then
+        MissingPack.scheduled = true
+        C_Timer.After(MissingPack.DELAY, MissingPack.flush)
+    end
+end
+
+function MissingPack:OnUnitAura(_, unit)
+    if unit and not InCombatLockdown() then MissingPack.request(nil, unit) end
+end
+if DF.RegisterRosterUnitEvent then
+    DF:RegisterRosterUnitEvent(MissingPack, "UNIT_AURA", "OnUnitAura")
 end
 
 -- Drive the missing-buff strip for one frame. Mirrors the row drives: lazy create,
@@ -5130,6 +5320,8 @@ function DF:DriveMissingBuffFactory(frame, db)
             frame.missingFactory = nil
             frame.missingFactorySig = nil
         end
+        frame.dfMissingTracked = nil
+        frame.dfMissingPackedCount = nil
         if strip and frame.dfMissingStripShown ~= false then
             strip:Hide()
             frame.dfMissingStripShown = false
@@ -5160,6 +5352,7 @@ function DF:DriveMissingBuffFactory(frame, db)
         cells = {}
         frame.missingFactory = cells
         frame.missingFactorySig = sig
+        frame.dfMissingPackedCount = nil   -- new cells start on fixed slots; the pack below re-reads
         frame.dfMissingFactoryVersion = DF.auraLayoutVersion or 0
         local spill = missingAnimSpill(db, badgeSize)
         -- pp: whole-pixel cell pitch in the STRIP's scaled space (the strip carries
@@ -5183,6 +5376,9 @@ function DF:DriveMissingBuffFactory(frame, db)
         layoutMissingStrip(frame, db, strip, #tracked)
     end
 
+    -- The list the packing pass (#1149) answers against; the cells are keyed off it.
+    frame.dfMissingTracked = tracked
+
     -- Non-aura visibility (corpse / offline / out-of-range / unassistable).
     -- Owned by RefreshMissingBuffVisibility so unit-state changes can re-apply
     -- it without coming through this drive — see the note on that function.
@@ -5203,13 +5399,15 @@ function DF:DriveMissingBuffFactory(frame, db)
             if trackedByKey[key] then styleMissingBadge(h, db, frame, trackedByKey[key]) end
         end
     end
+    -- The packed order (#1149) answered for the OLD unit: back to fixed slots (legal in
+    -- combat -- plain DF frames), and the request below re-packs once out of combat.
+    if trackedByKey then MissingPack.reset(frame, db, strip, tracked, cells) end
 
     -- Re-apply settings on a layout-version bump only, in combat too (see the buff drive).
     -- Size hot-applies per cell (window/badge/cell mutators) + cells re-space.
     local ver = DF.auraLayoutVersion or 0
     if frame.dfMissingFactoryVersion ~= ver then
         frame.dfMissingFactoryVersion = ver
-        layoutMissingStrip(frame, db, strip, #tracked)
         local spill = missingAnimSpill(db, badgeSize)
         for i = 1, #tracked do
             local info = tracked[i]
@@ -5219,12 +5417,16 @@ function DF:DriveMissingBuffFactory(frame, db)
                 -- Live-apply the animation spill (grows window/push, re-centres badge) with
                 -- no teardown, so a slider drag re-flows the spill without restarting the anim.
                 if h.SetBadgeSpill then h:SetBadgeSpill(spill) end
-                h:ClearAllPoints()
-                h:SetPoint("LEFT", strip, "LEFT", (i - 1) * missingPitchFor(db, badgeSize) - spill, 0)
                 styleMissingBadge(h, db, frame, info)
             end
         end
+        -- Re-space the cells + strip, keeping the packed order if there is one.
+        MissingPack.place(frame, db, strip, tracked, cells)
     end
+
+    -- Out of combat: re-pack around what is actually missing (#1149). Coalesced, and
+    -- a no-op in combat / test mode / with a single tracked buff.
+    if #tracked > 1 then MissingPack.request(frame) end
 end
 
 -- Immediately re-drive the factory rows on every active frame (out of combat).
