@@ -228,11 +228,17 @@ local function SetMissingHealthBarValue(bar, unit, frame)
         -- Use class color
         local class = frame and frame.dfClassToken
         if not class then class = select(2, UnitClass(unit)) end
-        local classColor = DF:GetClassColor(class)
-        if classColor then
-            r, g, b = classColor.r, classColor.g, classColor.b
+        if issecretvalue and issecretvalue(class) and DF.GetReactionHealthColor then
+            -- Unreadable class (bosses / hostile NPCs): the reaction colour, as
+            -- the health bar's Class mode uses (Frames/Colors.lua).
+            r, g, b = DF:GetReactionHealthColor(unit, "REACTION", frame)
         else
-            r, g, b = 0.5, 0, 0  -- Fallback dark red
+            local classColor = DF:GetClassColor(class)
+            if classColor then
+                r, g, b = classColor.r, classColor.g, classColor.b
+            else
+                r, g, b = 0.5, 0, 0  -- Fallback dark red
+            end
         end
         a = db and db.missingHealthClassAlpha or 0.8
     else

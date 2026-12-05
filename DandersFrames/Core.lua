@@ -2114,11 +2114,12 @@ end
 local DEFAULT_CLASS_COLOR = { r = 0.5, g = 0.5, b = 0.5 }
 
 function DF:GetClassColor(class)
-    if not class then return DEFAULT_CLASS_COLOR end
     -- ☠ A SECRET class token (boss/hostile units on 12.1) may not be used as a
-    -- table key — both lookups below throw. There is no class colour to resolve
-    -- for such a unit anyway; the default is what an unknown class already gets.
+    -- table key — both lookups below throw — nor truth-tested, so this check comes
+    -- first. There is no class colour to resolve for such a unit; callers that
+    -- want a better answer (health Class mode: the reaction colour) check first.
     if issecretvalue and issecretvalue(class) then return DEFAULT_CLASS_COLOR end
+    if not class then return DEFAULT_CLASS_COLOR end
     -- Check for user override
     if DF.db and DF.db.classColors and DF.db.classColors[class] then
         return DF.db.classColors[class]

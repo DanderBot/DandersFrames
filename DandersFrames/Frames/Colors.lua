@@ -421,8 +421,13 @@ function DF:ApplyHealthColors(frame)
             r, g, b = tint.r, tint.g, tint.b
         elseif unit then
             local _, class = UnitClass(unit)
-            local classColor = class and DF:GetClassColor(class)
-            if classColor then
+            if IsSecret(class) then
+                -- No readable class (bosses / hostile NPCs in restricted content):
+                -- the reaction colour Class / Reaction mode would give, not grey.
+                -- Checked before any truth test -- a secret may not be branched on.
+                r, g, b = DF:GetReactionHealthColor(unit, "REACTION", frame)
+            elseif class then
+                local classColor = DF:GetClassColor(class)
                 r, g, b = classColor.r, classColor.g, classColor.b
             end
         end
