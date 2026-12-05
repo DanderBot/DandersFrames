@@ -239,12 +239,41 @@ CC.RESURRECTION_SPELLS = {
     },
 }
 
--- Spell IDs for all resurrection spells (used for locale-safe detection)
+-- WoW Forever: classic-style ranked spells and no mass res. `id` is rank 1;
+-- `ids` lists every rank, since a binding can store any rank's ID and only one
+-- rank is ever "the" known one. A bare "/cast Name" casts the highest known rank.
+if DF.IS_FOREVER then
+    CC.RESURRECTION_SPELLS = {
+        ["DRUID"] = {
+            normal = { name = "Revive", id = 437138, ids = { 437138, 1237948, 1237949, 1237950, 1237951 } },
+            combat = { name = "Rebirth", id = 20484, ids = { 20484, 20739, 20742, 20747, 20748 } },
+        },
+        ["PALADIN"] = {
+            normal = { name = "Redemption", id = 7328, ids = { 7328, 10322, 10324, 20772, 20773 } },
+        },
+        ["PRIEST"] = {
+            normal = { name = "Resurrection", id = 2006, ids = { 2006, 2010, 10880, 10881, 20770 } },
+        },
+        ["SHAMAN"] = {
+            normal = { name = "Ancestral Spirit", id = 2008, ids = { 2008, 20609, 20610, 20776, 20777 } },
+        },
+    }
+end
+
+-- Spell IDs for all resurrection spells (used for locale-safe detection).
+-- Every rank is included (Forever), not just the entry's `id`.
 CC.RESURRECTION_SPELL_IDS = {}
 for _, classData in pairs(CC.RESURRECTION_SPELLS) do
     for _, spellData in pairs(classData) do
-        if type(spellData) == "table" and spellData.id then
-            CC.RESURRECTION_SPELL_IDS[spellData.id] = true
+        if type(spellData) == "table" then
+            if spellData.id then
+                CC.RESURRECTION_SPELL_IDS[spellData.id] = true
+            end
+            if spellData.ids then
+                for _, rankId in ipairs(spellData.ids) do
+                    CC.RESURRECTION_SPELL_IDS[rankId] = true
+                end
+            end
         end
     end
 end
