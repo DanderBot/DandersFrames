@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- (Click Casting) Fix Smart Resurrection and resurrection bindings not working on WoW Forever, including higher spell ranks. Druids use Revive out of combat and Rebirth in combat.
+- (Frames) Fix your own health, power or name sometimes freezing on the party frame after leaving an arena.
+- (Missing Buffs) Missing buff icons now line up and centre properly when several buffs are tracked and only some are missing. The layout updates out of combat.
+- (Unit Frames) Health bars in Class colour mode now show the reaction colour for bosses and enemies whose class can't be read, instead of plain grey.
+
 ## [6.2.0]
 
 ### New Features
