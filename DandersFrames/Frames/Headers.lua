@@ -215,6 +215,32 @@ local unitFrameMap = {}    -- "raid17" => frame, "party2" => frame, etc.
 DF.unitFrameMap = unitFrameMap  -- Expose for cross-file access (e.g., Auras.lua hook)
 
 -- ============================================================
+-- MAP OWNER CHECKS (bug #1150)
+-- The same unit can sit on children of more than one header: "player" is on the
+-- party header AND on the arena header (showPlayer), and a hidden raid/arena header's
+-- children keep their unit attribute and their own shown flag. Only one of them is
+-- the frame the user is looking at. These two checks decide who should own the
+-- map entry; the dispatcher skips a frame whose events are off, so an entry held
+-- by the wrong one silently freezes that unit's health, power and name.
+-- ============================================================
+
+-- Can this frame take a unit event right now? Hot path (every mapped unit event):
+-- a field read, then one C call. No allocation.
+local function IsMapFrameUsable(frame)
+    return frame.dfEventsEnabled ~= false and frame:IsVisible()
+end
+
+-- Is this frame on a header that is in use? Deliberately NOT IsVisible: after a
+-- zone-transition wipe the container above the header may not be shown yet (see
+-- RebuildUnitFrameMap), so this asks only the events flag and the header's own
+-- shown flag.
+local function IsMapFrameActive(frame)
+    if frame.dfEventsEnabled == false then return false end
+    local parent = frame:GetParent()
+    return not parent or parent:IsShown()
+end
+
+-- ============================================================
 -- HEADER CHILD EVENT MANAGEMENT
 -- Enable/disable event processing on all children of a header. Events are registered
 -- GLOBALLY on headerChildEventFrame (centralized dispatch), so this just sets a flag the
@@ -227,10 +253,19 @@ DF.unitFrameMap = unitFrameMap  -- Expose for cross-file access (e.g., Auras.lua
 function DF:SetHeaderChildrenEventsEnabled(header, enabled)
     if not header then return end
     
+    -- Turning a header ON makes its shown children the rightful owners of their
+    -- units. Claim them now: a child shown while its header was still flagged off
+    -- (the header is shown a moment before this runs) was refused by the OnShow
+    -- guard, and the header it replaces is about to be turned off.
+    local claim = enabled and header:IsShown()
     for i = 1, 40 do
         local child = header:GetAttribute("child" .. i)
         if child then
             child.dfEventsEnabled = enabled
+            if claim and child.unit and child:IsShown() and not child.dfStandalone
+                and (not child.isPinnedFrame or child.isPinnedBossFrame) then
+                unitFrameMap[child.unit] = child
+            end
         end
     end
 end
@@ -268,7 +303,7 @@ function DF:RebuildUnitFrameMap()
     -- rebuilds unitGuidCache alongside unitFrameMap so the GUID-based skip
     -- optimisation in OnAttributeChanged works correctly after a wipe.
     local function ProcessChild(child)
-        if not child or (child.isPinnedFrame and not child.isPinnedBossFrame) then return end
+        if not child or child.dfStandalone or (child.isPinnedFrame and not child.isPinnedBossFrame) then return end
         
         -- Prefer the secure attribute as the source of truth; fall back to
         -- the Lua property that OnAttributeChanged keeps in sync.
@@ -286,8 +321,19 @@ function DF:RebuildUnitFrameMap()
         if not unit then return end
         -- Accept the child only if it is shown (lightweight check).
         if not child:IsShown() then return end
-        
-        unitFrameMap[unit] = child
+
+        -- Never hand an active owner's unit to a child of a header that is off
+        -- (bug #1150). The arena header is scanned AFTER the party header and keeps
+        -- showPlayer, so a stale arena child used to take "player" back from the
+        -- party frame on every rebuild, and the dispatcher then skipped it because
+        -- its events are off: the player's own health froze with no error.
+        -- Shown-but-inactive children still fill an EMPTY slot, as before, so the
+        -- zone-transition case above is unchanged.
+        local existing = unitFrameMap[unit]
+        if not (existing and existing ~= child and IsMapFrameActive(existing)
+            and not IsMapFrameActive(child)) then
+            unitFrameMap[unit] = child
+        end
         
         -- Rebuild GUID cache entry so OnAttributeChanged's GUID-based skip
         -- optimisation works correctly.  Without this, oldGuid is nil after
@@ -802,6 +848,13 @@ function DF:InitializeHeaderChild(frame)
                 if newGuid and newGuid == oldGuid then
                     -- Truly the same - unit string and player are identical
                     DF:RosterDebugCount("OnAttributeChanged(unit)-SKIPPED-same")
+                    -- Nothing to repaint, but take the map entry back if another frame
+                    -- holds it (bug #1150): a hidden arena/raid child can own "player",
+                    -- and without this the live party frame never recovers it.
+                    if not self.dfStandalone and (not self.isPinnedFrame or self.isPinnedBossFrame)
+                        and unitFrameMap[actualUnit] ~= self and IsMapFrameUsable(self) then
+                        unitFrameMap[actualUnit] = self
+                    end
                     return
                 end
                 -- Same unit string but different GUID - player changed, need full refresh
@@ -1139,8 +1192,16 @@ function DF:InitializeHeaderChild(frame)
         -- can dispatch to this frame the instant it becomes visible.
         -- Without this, frames shown after RebuildUnitFrameMap() are
         -- invisible to event dispatch until the next rebuild.
+        -- ...unless this frame's header is turned off and the current owner is a
+        -- live frame (bug #1150): a hidden arena/raid child must not take a unit
+        -- back from the party frame on screen. If this header is the one being
+        -- switched ON, SetHeaderChildrenEventsEnabled claims for it a moment later.
         if self.unit and not self.dfStandalone and (not self.isPinnedFrame or self.isPinnedBossFrame) then
-            unitFrameMap[self.unit] = self
+            local owner = unitFrameMap[self.unit]
+            if not (self.dfEventsEnabled == false and owner and owner ~= self
+                and IsMapFrameUsable(owner)) then
+                unitFrameMap[self.unit] = self
+            end
         end
 
         -- Small delay to ensure unit is set.
@@ -8418,6 +8479,29 @@ local function tdRefresh(frame, pinnedFrame, hint)
     if pinnedFrame then DF:UpdateTextDesigner(pinnedFrame, hint) end
 end
 
+-- Map lookup with SELF-HEALING for the unit events below. A miss, OR an entry
+-- held by a frame that cannot take the event (events off, or not visible), may
+-- mean the map is stale: rebuild it and look again, at most once per second
+-- across all events (DF.lastMapRebuild). Before bug #1150 only a MISS healed, so
+-- an entry held by a hidden arena/raid child froze that unit for the session.
+-- The frame returned is still subject to each caller's dfEventsEnabled check: a
+-- rebuild may legitimately keep a shown-but-not-visible frame (zone transition).
+-- ⚠ HOT: plain finds (no captures, no allocation); the rebuild branch only runs
+-- for group tokens and only past the throttle.
+local function GetMappedFrame(unit)
+    local frame = unitFrameMap[unit]
+    if frame and IsMapFrameUsable(frame) then return frame end
+    if unit == "player" or unit:find("^party%d") or unit:find("^raid%d") then
+        local now = GetTime()
+        if not DF.lastMapRebuild or (now - DF.lastMapRebuild) > 1.0 then
+            DF.lastMapRebuild = now
+            DF:RebuildUnitFrameMap()
+            frame = unitFrameMap[unit]
+        end
+    end
+    return frame
+end
+
 headerChildEventFrame:SetScript("OnEvent", function(self, event, arg1)
     -- Skip if headers not initialized
     if not DF.headersInitialized then return end
@@ -8436,22 +8520,10 @@ headerChildEventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
         local unit = arg1
         if unit then
-            local frame = unitFrameMap[unit]
-            
-            -- SELF-HEALING: If the map lookup fails for a raid/party unit,
-            -- the map may be stale (e.g., after a zone transition where
-            -- OnAttributeChanged didn't fire).  Rebuild and retry once.
-            -- Throttled: only attempt one rebuild per second to avoid
-            -- burning CPU on events for units we genuinely don't track.
-            if not frame and (unit:match("^raid%d") or unit:match("^party%d") or unit == "player") then
-                local now = GetTime()
-                if not DF.lastMapRebuild or (now - DF.lastMapRebuild) > 1.0 then
-                    DF.lastMapRebuild = now
-                    DF:RebuildUnitFrameMap()
-                    frame = unitFrameMap[unit]
-                end
-            end
-            
+            -- SELF-HEALING lookup (see GetMappedFrame): a stale entry after a zone
+            -- transition, or one held by a hidden arena/raid child, rebuilds the map.
+            local frame = GetMappedFrame(unit)
+
             if frame and frame.dfEventsEnabled ~= false then
                 if DF.UpdateHealthFast then
                     DF:UpdateHealthFast(frame)
@@ -8476,7 +8548,7 @@ headerChildEventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" or event == "UNIT_DISPLAYPOWER" then
         local unit = arg1
         if unit then
-            local frame = unitFrameMap[unit]
+            local frame = GetMappedFrame(unit)
             if frame and frame.dfEventsEnabled ~= false then
                 if DF.UpdatePower then
                     DF:UpdatePower(frame)
@@ -8497,23 +8569,11 @@ headerChildEventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "UNIT_NAME_UPDATE" then
         local unit = arg1
         if unit then
-            local frame = unitFrameMap[unit]
-
-            -- SELF-HEALING: If the map lookup fails for a raid/party unit,
-            -- the map may be stale (e.g., after a roster reshuffle where
-            -- OnAttributeChanged's deferred callback hasn't run yet).
-            -- Without this, UNIT_NAME_UPDATE is silently dropped and the
-            -- name stays blank/stale — a common symptom after wipes when
-            -- the secure header reshuffles units. Same throttled rebuild
-            -- pattern as UNIT_HEALTH and UNIT_CONNECTION above.
-            if not frame and (unit:match("^raid%d") or unit:match("^party%d") or unit == "player") then
-                local now = GetTime()
-                if not DF.lastMapRebuild or (now - DF.lastMapRebuild) > 1.0 then
-                    DF.lastMapRebuild = now
-                    DF:RebuildUnitFrameMap()
-                    frame = unitFrameMap[unit]
-                end
-            end
+            -- SELF-HEALING lookup (see GetMappedFrame). Without it UNIT_NAME_UPDATE
+            -- is silently dropped after a roster reshuffle (OnAttributeChanged's
+            -- deferred callback not run yet) and the name stays blank/stale — a
+            -- common symptom after wipes when the secure header reshuffles units.
+            local frame = GetMappedFrame(unit)
 
             -- A name that arrives late means the unit's details did too, so a class
             -- border painted before now may have fallen back to the static colour.
@@ -8560,7 +8620,7 @@ headerChildEventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "UNIT_LEVEL" then
         local unit = arg1
         if unit and DF.UpdateTextDesigner then
-            tdRefresh(unitFrameMap[unit], FindPinnedFrameForUnit(unit), "name")
+            tdRefresh(GetMappedFrame(unit), FindPinnedFrameForUnit(unit), "name")
         end
         return
     end
@@ -8569,19 +8629,9 @@ headerChildEventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "UNIT_CONNECTION" then
         local unit = arg1
         if unit then
-            local frame = unitFrameMap[unit]
-
-            -- SELF-HEALING: Same pattern as UNIT_HEALTH - rebuild map on miss.
-            -- A missed UNIT_CONNECTION event directly causes "shows offline when
-            -- online" or vice versa.
-            if not frame and (unit:match("^raid%d") or unit:match("^party%d") or unit == "player") then
-                local now = GetTime()
-                if not DF.lastMapRebuild or (now - DF.lastMapRebuild) > 1.0 then
-                    DF.lastMapRebuild = now
-                    DF:RebuildUnitFrameMap()
-                    frame = unitFrameMap[unit]
-                end
-            end
+            -- SELF-HEALING lookup (see GetMappedFrame). A missed UNIT_CONNECTION
+            -- directly causes "shows offline when online" or vice versa.
+            local frame = GetMappedFrame(unit)
 
             if frame and frame.dfEventsEnabled ~= false then
                 if DF.UpdateUnitFrame then
@@ -8610,8 +8660,9 @@ headerChildEventFrame:SetScript("OnEvent", function(self, event, arg1)
                 local isDead = UnitIsDead(unit) or UnitIsGhost(unit)
 
                 local recheckFrame = unitFrameMap[unit]
-                -- Bypass throttle: rebuild map if frame still missing
-                if not recheckFrame then
+                -- Bypass throttle: rebuild map if frame still missing or held by
+                -- a frame that cannot take the update (bug #1150)
+                if not recheckFrame or not IsMapFrameUsable(recheckFrame) then
                     DF:RebuildUnitFrameMap()
                     recheckFrame = unitFrameMap[unit]
                 end
@@ -8774,7 +8825,7 @@ headerChildEventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "UNIT_ABSORB_AMOUNT_CHANGED" then
         local unit = arg1
         if unit and DF.UpdateAbsorb then
-            local frame = unitFrameMap[unit]
+            local frame = GetMappedFrame(unit)
             if frame and frame.dfEventsEnabled ~= false then
                 DF:UpdateAbsorb(frame)
             end
@@ -8792,7 +8843,7 @@ headerChildEventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "UNIT_HEAL_ABSORB_AMOUNT_CHANGED" then
         local unit = arg1
         if unit and DF.UpdateHealAbsorb then
-            local frame = unitFrameMap[unit]
+            local frame = GetMappedFrame(unit)
             if frame and frame.dfEventsEnabled ~= false then
                 DF:UpdateHealAbsorb(frame)
             end
@@ -8809,7 +8860,7 @@ headerChildEventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "UNIT_HEAL_PREDICTION" then
         local unit = arg1
         if unit and DF.UpdateHealPrediction then
-            local frame = unitFrameMap[unit]
+            local frame = GetMappedFrame(unit)
             if frame and frame.dfEventsEnabled ~= false then
                 DF:UpdateHealPrediction(frame)
             end
@@ -8827,7 +8878,7 @@ headerChildEventFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "INCOMING_SUMMON_CHANGED" then
         local unit = arg1
         if unit then
-            local frame = unitFrameMap[unit]
+            local frame = GetMappedFrame(unit)
             if frame and frame.dfEventsEnabled ~= false then
                 if DF.UpdateSummonIcon then DF:UpdateSummonIcon(frame) end
                 if DF.UpdateCenterStatusIcon then DF:UpdateCenterStatusIcon(frame) end  -- Backward compat
@@ -8885,7 +8936,7 @@ headerChildEventFrame:SetScript("OnEvent", function(self, event, arg1)
         local unit = arg1
         -- Combat flag can flip on UNIT_FLAGS — refresh this unit's combat icon
         if event == "UNIT_FLAGS" and unit and DF.UpdateCombatIcon then
-            local cFrame = DF.unitFrameMap and DF.unitFrameMap[unit]
+            local cFrame = GetMappedFrame(unit)
             if cFrame then DF:UpdateCombatIcon(cFrame) end
         end
         if unit and DF.UpdatePhasedCacheForUnit then
@@ -8906,7 +8957,7 @@ headerChildEventFrame:SetScript("OnEvent", function(self, event, arg1)
         local unit = arg1
         if unit then
             if DF.UpdateVehicleIcon then
-                local frame = unitFrameMap[unit]
+                local frame = GetMappedFrame(unit)
                 if frame and frame.dfEventsEnabled ~= false then
                     DF:UpdateVehicleIcon(frame)
                     -- Re-process auras with fresh cache
@@ -8941,7 +8992,7 @@ headerChildEventFrame:SetScript("OnEvent", function(self, event, arg1)
             tdRefresh(unitFrameMap[unit], FindPinnedFrameForUnit(unit), "health")
         end
         if unit and DF.UpdateAFKIcon then
-            local frame = unitFrameMap[unit]
+            local frame = GetMappedFrame(unit)
             if frame and frame.dfEventsEnabled ~= false then
                 DF:UpdateAFKIcon(frame)
             end
@@ -8973,7 +9024,7 @@ function externalDefSubscriber:OnUnitAura(event, unit)
     if not DF.headersInitialized then return end
     if not unit then return end
 
-    local frame = unitFrameMap[unit]
+    local frame = GetMappedFrame(unit)
     if frame and frame.dfEventsEnabled ~= false then
         if DF.UpdateExternalDefIcon then
             DF:UpdateExternalDefIcon(frame)
