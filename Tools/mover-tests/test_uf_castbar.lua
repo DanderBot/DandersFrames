@@ -542,6 +542,129 @@ castDur = Duration(2, 0, true)
 runTimers()
 eq(cb.bar._last.SetTimerDuration[1], castDur, "...and the retry takes it")
 
+print("-- Empower released while its channel is still listed")
+cast, channel = nil, { "Fire Breath", nil, 136, 1000, 3000, false, false, 357208, true }
+empDur = Duration(4, 0.5, false)
+timers = {}
+CB:OnEvent(pcb, "UNIT_SPELLCAST_EMPOWER_START", "player", "guidE", 357208)
+check(pcb.active and pcb.kind == "empower", "empowering")
+empArgs = nil
+CB:OnEvent(pcb, "UNIT_SPELLCAST_EMPOWER_STOP", "player", "guidE", 357208, true, nil)
+check(not pcb.active and not pcb.holding, "EMPOWER_STOP ends the bar, info still listed or not")
+eq(empArgs, nil, "...without re-reading the empower duration (hold-at-max)")
+CB:OnEvent(pcb, "UNIT_SPELLCAST_STOP", "player", "guidE", 357208)
+CB:OnEvent(pcb, "UNIT_SPELLCAST_CHANNEL_STOP", "player", "guidE", 357208, nil)
+check(not pcb.active, "...and later stops for it do not restart it")
+CB:OnEvent(pcb, "UNIT_SPELLCAST_EMPOWER_UPDATE", "player", "guidE", 357208)
+check(not pcb.active, "...nor does a late EMPOWER_UPDATE")
+CB:OnEvent(pcb, "UNIT_SPELLCAST_EMPOWER_START", "player", "guidE2", 357208)
+CB:OnEvent(pcb, "UNIT_SPELLCAST_EMPOWER_STOP", "player", "guidE2", 357208, false, nil)
+eq(pcb.holding, true, "an empower stopped incomplete: held")
+eq(pcb.text._text, "Interrupted", "...as interrupted")
+runTimers()
+CB:OnEvent(pcb, "UNIT_SPELLCAST_EMPOWER_START", "player", "guidE3", 357208)
+ok, err = pcall(CB.OnEvent, CB, pcb, "UNIT_SPELLCAST_EMPOWER_STOP", "player",
+                Secret("guid"), Secret("spell"), Secret("complete"), Secret("by"))
+check(ok, "secret EMPOWER_STOP payload: no compare (" .. tostring(err) .. ")")
+check(not pcb.active and not pcb.holding, "...and the bar ends normally")
+channel = nil
+
+print("-- A channel's stop: ends the channel, flashes when interrupted")
+cast, channel = nil, { "Drain", nil, 136, 1, 2, false, false, 5, false }
+chanDur = Duration(3, 1, false)
+CB:OnEvent(cb, "UNIT_SPELLCAST_CHANNEL_START", "target", "g1", 5)
+CB:OnEvent(cb, "UNIT_SPELLCAST_CHANNEL_STOP", "target", "g0", 4, nil)
+check(cb.active, "the stop of a different (older) channel leaves the bar")
+CB:OnEvent(cb, "UNIT_SPELLCAST_CHANNEL_STOP", "target", "g1", 5, nil)
+check(not cb.active and not cb.holding, "its own stop ends it, though still listed")
+CB:OnEvent(cb, "UNIT_SPELLCAST_CHANNEL_START", "target", "g2", 5)
+CB:OnEvent(cb, "UNIT_SPELLCAST_CHANNEL_STOP", "target", "g2", 5, "Player-1-ABC")
+eq(cb.holding, true, "a channel stopped by an interrupter: held")
+eq(cb.text._text, "Interrupted", "...as interrupted")
+runTimers()
+channel = nil
+
+print("-- Cast GUIDs readable: interrupt / stop while the cast info lingers")
+cast = { "Fireball", nil, 135812, 1000, 3000, false, "guidA", false, 133 }
+castDur = Duration(2, 0, false)
+CB:OnEvent(pcb, "UNIT_SPELLCAST_START", "player", "guidA", 133)
+eq(pcb.castGUID, "guidA", "the bar keeps its cast's GUID")
+CB:OnEvent(pcb, "UNIT_SPELLCAST_INTERRUPTED", "player", "guidA", 133, "Creature-1")
+eq(pcb.holding, true, "interrupted while still listed: held")
+eq(pcb.text._text, "Interrupted", "...with the word")
+runTimers()
+CB:OnEvent(pcb, "UNIT_SPELLCAST_START", "player", "guidA", 133)
+CB:OnEvent(pcb, "UNIT_SPELLCAST_STOP", "player", "guidA", 133)
+check(not pcb.active and not pcb.holding, "its own STOP ends it while still listed")
+
+print("-- Cast GUIDs readable: a rejected press mid-cast is still ignored")
+CB:OnEvent(pcb, "UNIT_SPELLCAST_START", "player", "guidA", 133)
+for _, ev in ipairs({ "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED" }) do
+    CB:OnEvent(pcb, ev, "player", "guidB", 133)
+    check(pcb.active and not pcb.holding, ev .. " for another GUID (same spell): ignored")
+    CB:OnEvent(pcb, ev, "player", nil, 999)
+    check(pcb.active and not pcb.holding, ev .. " for another spell: ignored")
+end
+cast = nil
+CB:OnEvent(pcb, "UNIT_SPELLCAST_FAILED", "player", "guidB", 133)
+check(pcb.active, "...even once the cast info is gone")
+CB:Finish(pcb)
+
+print("-- A stop for an old cast after the next one started")
+cast = { "One", nil, 1, 1000, 3000, false, "guidA", false, 11 }
+CB:OnEvent(pcb, "UNIT_SPELLCAST_START", "player", "guidA", 11)
+cast = { "Two", nil, 1, 1000, 3000, false, "guidB", false, 12 }
+CB:OnEvent(pcb, "UNIT_SPELLCAST_START", "player", "guidB", 12)
+CB:OnEvent(pcb, "UNIT_SPELLCAST_STOP", "player", "guidA", 11)
+check(pcb.active, "the new cast keeps running")
+eq(pcb.castGUID, "guidB", "...the bar shows the new cast")
+CB:OnEvent(pcb, "UNIT_SPELLCAST_STOP", "player", "guidB", 12)
+check(not pcb.active, "...until its own stop")
+
+print("-- A duration retry never revives a stopped cast")
+cast = { "Slow", nil, 1, 1, 2, false, "guidR", false, 77 }
+castDur = nil
+timers = {}
+CB:OnEvent(cb, "UNIT_SPELLCAST_START", "target", "guidR", 77)
+eq(#timers, 1, "a retry is queued")
+CB:OnEvent(cb, "UNIT_SPELLCAST_STOP", "target", "guidR", 77)
+castDur = Duration(2, 0, false)
+runTimers()
+check(not cb.active, "the retry after the stop does nothing")
+castDur = nil
+CB:OnEvent(cb, "UNIT_SPELLCAST_START", "target", "guidR", 77)
+CB:Halt(cb)
+castDur = Duration(2, 0, false)
+runTimers()
+check(not cb.active, "...nor after a halt")
+
+print("-- Backstop: a swallowed stop is caught once the cast ran out")
+cast = { "Fireball", nil, 135812, 1000, 3000, false, "guidZ", false, 133 }
+castDur = Duration(2, 0, false)
+CB:OnEvent(pcb, "UNIT_SPELLCAST_START", "player", "guidZ", 133)
+cast = nil
+CB:OnUpdate(pcb, 0.2)
+check(pcb.active, "not run out yet: left alone")
+castDur.elapsed = 2.5
+cast = { "Fireball", nil, 135812, 1000, 3000, false, "guidZ", false, 133 }
+CB:OnUpdate(pcb, 0.2)
+check(pcb.active, "run out but still listed: left alone")
+cast = nil
+CB:OnUpdate(pcb, 0.05)
+check(pcb.active, "...checked at most every CHECK_INTERVAL")
+CB:OnUpdate(pcb, 0.06)
+check(not pcb.active, "run out and no longer casting: ended")
+cast = { "Sec", nil, 1, 1, 2, false, 1, false, 1 }
+castDur = Duration(2, 3, true)
+CB:OnEvent(cb, "UNIT_SPELLCAST_START", "target")
+cast = nil
+ok, err = pcall(CB.OnUpdate, CB, cb, 0.2)
+check(ok, "secret remaining: no compare (" .. tostring(err) .. ")")
+check(cb.active, "...and no backstop on a time it cannot read")
+CB:Finish(cb)
+cast = { "Next", nil, 1, 1, 2, false, 1, false, 1 }
+castDur = Duration(2, 0, true)
+
 print("-- Timer text without the binding API: never a secret through Lua")
 CB.noBinding = true
 cb.binding = nil

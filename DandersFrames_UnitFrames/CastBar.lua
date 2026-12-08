@@ -88,6 +88,8 @@ CB.RETRIES, CB.RETRY_DELAY = 4, 0.05
 CB.KICK_INTERVAL = 0.1
 -- Fallback timer text cadence (only used without a DurationTextBinding).
 CB.TEXT_INTERVAL = 0.1
+-- Missed-stop backstop cadence (OnUpdate, while a cast is up).
+CB.CHECK_INTERVAL = 0.1
 
 -- ============================================================
 -- INTERRUPTS: the player's own, per class (first one known wins; unknown -> no tick)
@@ -497,6 +499,63 @@ function CB:Resync(f)
     if (cb.eventsOn or false) ~= want then CB:SetActive(f, want) end
 end
 
+-- A value Lua may compare: not secret and not nil. Otherwise nil.
+local function Plain(v)
+    if IsSecret(v) or v == nil then return nil end
+    return v
+end
+
+-- Same (true), different (false), or unknown (nil: either side unreadable).
+local function Match(a, b)
+    a, b = Plain(a), Plain(b)
+    if a == nil or b == nil then return nil end
+    return a == b
+end
+
+-- Is an INTERRUPTED / FAILED / STOP payload about the cast this bar shows?
+-- The cast GUID decides when both are readable (channels have none on the bar);
+-- otherwise the spell ID; nil when neither can be read.
+local function AboutBar(cb, castGUID, spellID)
+    local m = Match(cb.castGUID, castGUID)
+    if m ~= nil then return m end
+    return Match(cb.spellID, spellID)
+end
+
+-- UNIT_SPELLCAST_STOP (unit, castGUID, spellID). Ends the bar unless a DIFFERENT
+-- cast is running now (its START beat this STOP). A cast whose info lingers past
+-- its own STOP is the same cast, and ends.
+function CB:OnCastStop(cb, castGUID, spellID)
+    local kind, _, _, _, curSpell, _, curGUID = CB:QueryCast(cb.owner.unit)
+    if not kind then CB:Finish(cb); return end
+    local same = Match(castGUID, curGUID)
+    if same == nil then same = Match(spellID, curSpell) end
+    -- A cast's STOP with only a channel / empower running: not that one's stop.
+    if same == nil and kind ~= "cast" then same = false end
+    -- (Finish also cancels a pending duration retry for the stopped cast.)
+    if same == true then CB:Finish(cb); return end
+    -- Nothing showing: a stop is no reason to start anything (a lingering
+    -- empower would run on to the end of its hold).
+    if not cb.active then return end
+    -- A different cast (or unknown): show what is running now.
+    CB:Start(cb)
+end
+
+-- UNIT_SPELLCAST_CHANNEL_STOP / EMPOWER_STOP. Never re-reads the cast: the
+-- channel's info can still be there when its stop fires, and an empower's
+-- re-read duration runs on to the end of the hold-at-max.
+function CB:OnChannelStop(cb, spellID, interrupted)
+    if not cb.active then return end
+    if cb.kind == "cast" then
+        -- A channel's stop while the bar shows a cast: only a bar left with
+        -- nothing running ends.
+        if not CB:QueryCast(cb.owner.unit) then CB:Finish(cb) end
+        return
+    end
+    -- The stop of a different channel (the bar already moved on): leave it.
+    if Match(cb.spellID, spellID) == false then return end
+    if interrupted then CB:Flash(cb, "interrupted") else CB:Finish(cb) end
+end
+
 function CB:OnEvent(cb, event, unit, ...)
     local f = cb.owner
     if not f or not f:IsVisible() then return end
@@ -508,11 +567,17 @@ function CB:OnEvent(cb, event, unit, ...)
         or event == "UNIT_SPELLCAST_EMPOWER_UPDATE" then
         if cb.active then CB:Start(cb, true) end
     elseif event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" then
+        -- (unit, castGUID, spellID [, interruptedBy])
+        local castGUID, spellID = ...
         -- Pressing another spell mid-cast fires FAILED (and can fire INTERRUPTED)
-        -- for the rejected press while the real cast carries on. Still casting
-        -- means the event was not about this bar's cast: ignore it. (Cast GUIDs
-        -- can be secret, so ask whether the unit is casting instead.)
-        if CB:QueryCast(f.unit) then return end
+        -- for the rejected press while the real cast carries on. A payload that
+        -- is provably about another cast is ignored; one about the bar's cast
+        -- flashes even if the cast info has not cleared yet. Unreadable (secret)
+        -- payloads fall back to "still casting means it was not this cast".
+        local about = nil
+        if cb.active then about = AboutBar(cb, castGUID, spellID) end
+        if about == false then return end
+        if about == nil and CB:QueryCast(f.unit) then return end
         if event == "UNIT_SPELLCAST_INTERRUPTED" then
             CB:Flash(cb, "interrupted")
         -- A failed cast the unit is no longer showing (a queued spell that never
@@ -520,11 +585,20 @@ function CB:OnEvent(cb, event, unit, ...)
         elseif cb.active and not cb.channel then
             CB:Flash(cb, "failed")
         end
-    elseif event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_CHANNEL_STOP"
-        or event == "UNIT_SPELLCAST_EMPOWER_STOP" then
+    elseif event == "UNIT_SPELLCAST_STOP" then
         if cb.holding then return end
-        -- A stop that arrives after the next cast already started must not end it.
-        if CB:QueryCast(f.unit) then CB:Start(cb) else CB:Finish(cb) end
+        local castGUID, spellID = ...
+        CB:OnCastStop(cb, castGUID, spellID)
+    elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+        if cb.holding then return end
+        -- (unit, castGUID, spellID, interruptedBy): an interrupter means interrupted.
+        local _, spellID, interruptedBy = ...
+        CB:OnChannelStop(cb, spellID, Plain(interruptedBy) ~= nil)
+    elseif event == "UNIT_SPELLCAST_EMPOWER_STOP" then
+        if cb.holding then return end
+        -- (unit, castGUID, spellID, complete, interruptedBy)
+        local _, spellID, complete = ...
+        CB:OnChannelStop(cb, spellID, Plain(complete) == false)
     elseif event == "UNIT_SPELLCAST_INTERRUPTIBLE" then
         CB:SetInterruptible(cb, false)
     elseif event == "UNIT_SPELLCAST_NOT_INTERRUPTIBLE" then
@@ -547,15 +621,15 @@ function CB:OnUnitChanged(f) CB:Refresh(f) end
 -- READING A CAST
 -- Returns kind ("cast" / "channel" / "empower"), name, texture, notInterruptible,
 -- spellID, duration -- or nil when the unit is not casting. Every value but
--- `kind` may be secret.
+-- `kind` may be secret. A cast (not a channel) also returns its castID (7th).
 -- ============================================================
 function CB:QueryCast(unit)
     if not unit then return nil end
     if UnitCastingInfo then
-        local name, _, texture, _, _, _, _, ni, spellID = UnitCastingInfo(unit)
+        local name, _, texture, _, _, _, castID, ni, spellID = UnitCastingInfo(unit)
         if name then
             local dur = UnitCastingDuration and UnitCastingDuration(unit)
-            return "cast", name, texture, ni, spellID, dur
+            return "cast", name, texture, ni, spellID, dur, castID
         end
     end
     if UnitChannelInfo then
@@ -615,13 +689,19 @@ function CB:Start(cb, isUpdate)
     local f = cb.owner
     local db = K.DB(f)
     if not Enabled(db) then return end
-    local kind, name, texture, ni, spellID, dur = CB:QueryCast(f.unit)
+    local kind, name, texture, ni, spellID, dur, castID = CB:QueryCast(f.unit)
     if not kind then CB:Finish(cb); return end
     if IsNil(dur) then
-        -- The duration can lag the event: try again shortly.
+        -- The duration can lag the event: try again shortly -- unless the bar
+        -- was stopped in between (Halt bumps haltGen), so a retry never revives
+        -- a finished bar.
         cb.retries = (cb.retries or 0) + 1
         if cb.retries <= CB.RETRIES and C_Timer then
-            C_Timer.After(CB.RETRY_DELAY, function() if cb.owner:IsVisible() then CB:Start(cb, isUpdate) end end)
+            local gen = cb.haltGen
+            C_Timer.After(CB.RETRY_DELAY, function()
+                if cb.haltGen ~= gen then return end
+                if cb.owner:IsVisible() then CB:Start(cb, isUpdate) end
+            end)
         end
         if cb.unit ~= "player" then return end
     end
@@ -631,6 +711,9 @@ function CB:Start(cb, isUpdate)
     cb.channel = (kind == "channel")
     cb.dur = dur
     cb.spellID = spellID
+    -- Kept only when Lua may compare it (stop / interrupt matching).
+    cb.castGUID = (kind == "cast") and Plain(castID) or nil
+    cb.checkElapsed = 0
     cb.token = (cb.token or 0) + 1
     if IsNil(ni) then cb.ni = false else cb.ni = ni end
 
@@ -700,7 +783,9 @@ end
 function CB:Halt(cb)
     cb.active, cb.holding, cb.dur, cb.fallback = false, false, nil, nil
     cb.kickReady, cb.kickOn = nil, nil
+    cb.castGUID = nil
     cb.token = (cb.token or 0) + 1
+    cb.haltGen = (cb.haltGen or 0) + 1
     if cb.binding then pcall(cb.binding.SetEnabled, cb.binding, false) end
     cb.timer:SetText("")
     cb.kickHost:SetAlpha(0)
@@ -933,8 +1018,29 @@ end
 -- ============================================================
 -- PER FRAME (only while something moves)
 -- ============================================================
+-- The bar's cast has run out (only when that can be read: a secret remaining
+-- time is never compared, and counts as "not yet").
+function CB:Expired(cb)
+    if cb.fallback then return CB.PlayerFallbackExpired(cb) end
+    local d = cb.dur
+    if not (d and d.GetRemainingDuration) then return false end
+    local ok, rem = pcall(d.GetRemainingDuration, d)
+    if not ok or IsSecret(rem) or type(rem) ~= "number" then return false end
+    return rem <= 0
+end
+
 function CB:OnUpdate(cb, elapsed)
     if not cb.active then return end
+    -- Backstop for a stop event that never arrived (or was swallowed): the
+    -- cast ran out and the unit is no longer casting. (Previews loop themselves.)
+    cb.checkElapsed = (cb.checkElapsed or 0) + elapsed
+    if cb.checkElapsed >= CB.CHECK_INTERVAL and not cb.owner.dfUFPreview then
+        cb.checkElapsed = 0
+        if CB:Expired(cb) and not CB:QueryCast(cb.owner.unit) then
+            CB:Finish(cb)
+            return
+        end
+    end
     if cb.kickOn and cb.dur then
         -- The positioner follows the cast every frame (a secret into a sink).
         pcall(function() cb.positioner:SetValue(cb.dur:GetElapsedDuration()) end)
@@ -979,6 +1085,13 @@ function CB.PlayerFallbackStart(cb)
     if not s then return nil end
     cb.bar:SetMinMaxValues(s, e)
     return { s = s, e = e }
+end
+
+-- The fallback fill's cast has run out (plain times captured at start).
+function CB.PlayerFallbackExpired(cb)
+    local fb = cb.fallback
+    if not fb then return false end
+    return GetTime() * 1000 >= fb.e
 end
 
 function CB.PlayerFallbackTick(cb)
