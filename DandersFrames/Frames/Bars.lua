@@ -379,6 +379,11 @@ function DF:LayoutResourceBar(frame, db)
         }))
     end
 
+    -- The player's mana strip follows the bar's size, side, texture and border.
+    if bar.dfManaStrip then
+        DF:LayoutManaStrip(frame, db)
+    end
+
     -- Thickness, Placement or the strip offsets may have changed with nothing else
     -- re-running (a slider drag runs only this function): let the health rect follow.
     -- A no-op unless the rect actually moved.
@@ -425,6 +430,166 @@ function DF:ApplyResourceBarLayout(frame)
         local cr, cg, cb = DF:GetResourceBarColor(unit, db)
         bar:SetStatusBarColor(cr, cg, cb, 1)
     end
+
+    -- The player's mana strip: shown, hidden and filled with the layout pass.
+    DF:UpdateManaStrip(frame, db)
+end
+
+-- ============================================================
+-- MANA STRIP
+-- A thin bar along one side of the PLAYER's power bar showing the player's mana
+-- while the bar shows another power (the decision: DF:ShouldShowManaStrip, Core.lua).
+-- A child of the power bar, so it hides and fades with it. Created the first time
+-- it is wanted, so no other frame ever carries one. Mana colour always: it says
+-- "mana" whatever colour mode the bar itself uses.
+-- ============================================================
+DF.MANA_STRIP_TEST_VALUE = 0.6
+
+-- Size, side, texture, background and border, from the bar's own keys. Re-run by
+-- DF:LayoutResourceBar, so every bar layout (drags included) carries the strip.
+function DF:LayoutManaStrip(frame, db)
+    local bar = frame and frame.dfPowerBar
+    local strip = bar and bar.dfManaStrip
+    if not strip or not db then return end
+
+    local size = tonumber(db.resourceBarManaStripHeight) or 2
+    if size < 1 then size = 1 end
+    if db.pixelPerfect then size = DF:PixelPerfect(size) end
+
+    -- Which way the bar RUNS: a detached bar is a horizontal band, a Placement side
+    -- fixes it, otherwise the orientation does (DF:LayoutResourceBar).
+    local vertical
+    if DF:IsResourceBarDetached(frame, db) then
+        vertical = false
+    else
+        local roomEdge = DF:GetResourceBarRoomEdge(db, frame)
+        if roomEdge then
+            vertical = roomEdge == "LEFT" or roomEdge == "RIGHT"
+        else
+            vertical = db.resourceBarOrientation == "VERTICAL"
+        end
+    end
+
+    -- The bar's border, on the strip too. With one showing, the strip overlaps the
+    -- bar by the border's width, so the two share one line instead of drawing two.
+    local spec = DF.Border:BuildSpec(db, "resourceBar", { unit = frame.unit, frame = frame })
+    local overlap = 0
+    if spec.enabled then
+        overlap = tonumber(spec.size) or 1
+        if db.pixelPerfect then overlap = DF:PixelPerfect(overlap) end
+    end
+
+    local above = db.resourceBarManaStripPosition == "ABOVE"
+    strip:ClearAllPoints()
+    if vertical then
+        -- A bar that runs up and down: Above = its left side, Below = its right side.
+        strip:SetWidth(size)
+        if above then
+            strip:SetPoint("TOPRIGHT", bar, "TOPLEFT", overlap, 0)
+            strip:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", overlap, 0)
+        else
+            strip:SetPoint("TOPLEFT", bar, "TOPRIGHT", -overlap, 0)
+            strip:SetPoint("BOTTOMLEFT", bar, "BOTTOMRIGHT", -overlap, 0)
+        end
+    else
+        strip:SetHeight(size)
+        if above then
+            strip:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, -overlap)
+            strip:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, -overlap)
+        else
+            strip:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, overlap)
+            strip:SetPoint("TOPRIGHT", bar, "BOTTOMRIGHT", 0, overlap)
+        end
+    end
+
+    DF:SafeSetStatusBarTexture(strip, db.resourceBarTexture or "Interface\\AddOns\\DandersFrames\\Media\\DF_Minimalist")
+    strip:SetOrientation(vertical and "VERTICAL" or "HORIZONTAL")
+    strip:SetReverseFill(db.resourceBarReverseFill and true or false)
+    DF:ApplyBarFillOrientation(strip, vertical)
+
+    strip:SetFrameLevel(bar:GetFrameLevel())
+    strip.border:SetFrameLevel(strip:GetFrameLevel() + 1)
+
+    if db.resourceBarBackgroundEnabled ~= false then
+        local c = db.resourceBarBackgroundColor
+        if c then
+            strip.bg:SetColorTexture(c.r or 0, c.g or 0, c.b or 0, c.a or 0.8)
+        else
+            strip.bg:SetColorTexture(0.1, 0.1, 0.1, 0.8)
+        end
+        strip.bg:Show()
+    else
+        strip.bg:Hide()
+    end
+
+    DF.Border:Apply(strip.border, spec)
+end
+
+function DF:CreateManaStrip(frame, db)
+    local bar = frame and frame.dfPowerBar
+    if not bar then return nil end
+    if bar.dfManaStrip then return bar.dfManaStrip end
+    local strip = CreateFrame("StatusBar", nil, bar)
+    strip:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+    strip:SetMinMaxValues(0, 1)
+    strip:SetValue(1)
+    strip:Hide()
+    local bg = strip:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    strip.bg = bg
+    strip.border = DF.Border:New(strip)
+    bar.dfManaStrip = strip
+    DF:LayoutManaStrip(frame, db)
+    return strip
+end
+
+local function PaintManaStripColor(strip)
+    local mana = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
+    local c = DF:GetPowerColor("MANA", mana)
+    if c then
+        strip:SetStatusBarColor(c.r or 0, c.g or 0, c.b or 1, 1)
+    else
+        strip:SetStatusBarColor(0, 0, 1, 1)
+    end
+end
+
+-- Live: show / hide and the player's mana. Called from every power path
+-- (DF:UpdatePower, the full update, the layout pass), so it returns early and
+-- allocates nothing when the option is off and no strip exists.
+function DF:UpdateManaStrip(frame, db)
+    local bar = frame and frame.dfPowerBar
+    if not bar or frame.dfIsTestFrame then return end
+    local strip = bar.dfManaStrip
+    db = db or DF:GetFrameDB(frame)
+    if not (db and db.resourceBarManaStripEnabled) or not DF:ShouldShowManaStrip(frame, db) then
+        if strip then strip:Hide() end
+        return
+    end
+    if not strip then strip = DF:CreateManaStrip(frame, db) end
+    if not strip then return end
+    local mana = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
+    -- Secret-safe: the StatusBar takes the values as they come.
+    strip:SetMinMaxValues(0, UnitPowerMax("player", mana))
+    DF.SetBarValue(strip, UnitPower("player", mana), frame, db.resourceBarSmooth)
+    PaintManaStripColor(strip)
+    strip:Show()
+end
+
+-- Test mode: a sample fill on the frame standing in for the player (`isSelf`).
+function DF:UpdateTestManaStrip(frame, db, isSelf)
+    local bar = frame and frame.dfPowerBar
+    if not bar then return end
+    local strip = bar.dfManaStrip
+    if not (isSelf and db and db.resourceBarManaStripEnabled) then
+        if strip then strip:Hide() end
+        return
+    end
+    if not strip then strip = DF:CreateManaStrip(frame, db) end
+    if not strip then return end
+    strip:SetMinMaxValues(0, 1)
+    strip:SetValue(DF.MANA_STRIP_TEST_VALUE)
+    PaintManaStripColor(strip)
+    strip:Show()
 end
 
 function DF:UpdateResourceBar(frame)

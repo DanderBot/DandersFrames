@@ -61,6 +61,8 @@ Links.NEVER = { source = true, position = true,
 Links.ON_OFF = {
     castbarEnabled = "castbar", classPowerEnabled = "classpower", portraitEnabled = "portrait",
     resourceBarEnabled = "resource", healPredictionEnabled = "healpred",
+    -- The player's mana strip: player-only, so it is never Target's to follow.
+    resourceBarManaStripEnabled = "resource",
     showBuffs = "buffs", showDebuffs = "debuffs",
     defensiveIconEnabled = "defensive", dispelOverlayEnabled = "dispel",
     auraDesignerEnabled = "auradesigner",

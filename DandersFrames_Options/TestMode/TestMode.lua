@@ -1769,6 +1769,18 @@ function DF:UpdateTestPowerBar(frame, testData)
     -- ★ note at the top of UpdateTestFrame describes: a second pathway does not fail
     -- loudly, it fails by looking handled.
     bar:Show()
+
+    -- The mana strip, on the frame standing in for the player: a unit frame preview's
+    -- player frame, or the self slot of a party/raid preview (TestResourceBarWanted).
+    if DF.UpdateTestManaStrip then
+        local isSelf
+        if frame.dfUFUnit then
+            isSelf = frame.dfUFUnit == "player"
+        else
+            isSelf = not frame.isPinnedFrame and testData.index == (frame.isRaidFrame and 1 or 0)
+        end
+        DF:UpdateTestManaStrip(frame, db, isSelf)
+    end
 end
 
 

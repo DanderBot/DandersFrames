@@ -2302,6 +2302,30 @@ function DF._SetupGUIPagesPart3(GUI, CreateCategory, CreateSubTab, BuildPage, L,
                 if w.RebuildOptions then w:RebuildOptions(PowerSpecOptions()) end
             end
             if DF.WatchBarPowerSpec then DF:WatchBarPowerSpec(powerSpec, tools2.refreshStates) end
+
+            -- ★ MANA STRIP (resourceBarManaStrip*): a thin mana bar along the PLAYER's own
+            -- power bar while it shows another power (DF:ShouldShowManaStrip, Core.lua).
+            -- Player-only like Power Type, so a unit frame page for any other unit hides
+            -- all three. Height and Position grey while the strip is off.
+            local function ManaStripHidden()
+                return ufUnit ~= nil and ufUnit ~= "player"
+            end
+            local function ManaStripOff(d) return not d.resourceBarManaStripEnabled end
+            local manaStrip = group:AddWidget(GUI:CreateCheckbox(parent, L["Show Mana in Forms"], db, "resourceBarManaStripEnabled", function()
+                DF:UpdateAllFrames()
+                tools2.refreshStates()
+            end), 30)
+            manaStrip.tooltip = L["Adds a thin mana bar to your own power bar while it shows another power: druid forms, Shadow, Elemental or a vehicle. Only on the frame that shows you."]
+            manaStrip.hideOn = ManaStripHidden
+            local manaStripHeight = group:AddWidget(GUI:CreateSlider(parent, L["Height"], 1, 10, 1, db, "resourceBarManaStripHeight", nil, function() DF:LightweightUpdatePowerBarSize() end, true), 55)
+            manaStripHeight.hideOn = ManaStripHidden
+            manaStripHeight.disableOn = ManaStripOff
+            local manaStripPosition = group:AddWidget(GUI:CreateDropdown(parent, L["Position"],
+                { ABOVE = L["Above"], BELOW = L["Below"], _order = { "ABOVE", "BELOW" } },
+                db, "resourceBarManaStripPosition", function() DF:UpdateAllFrames() end), 55)
+            manaStripPosition.tooltip = L["Which side of the power bar the mana bar sits on. On a bar that runs up and down, Above is its left side and Below its right."]
+            manaStripPosition.hideOn = ManaStripHidden
+            manaStripPosition.disableOn = ManaStripOff
         end
 
         -- Which roles get a bar, in the ticks' own words. Nothing is said about

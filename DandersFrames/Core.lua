@@ -2405,6 +2405,55 @@ function DF:GetResourceBarColor(unit, db, classOverride, powerTokenOverride)
     return 0, 0, 1
 end
 
+-- ============================================================
+-- MANA STRIP (resourceBarManaStrip*)
+-- A thin bar beside the PLAYER's power bar showing the player's mana while the
+-- bar itself shows another power: a druid in Cat/Bear/Moonkin/Travel Form, a
+-- Shadow priest, an Elemental shaman, or the unit frames' player frame while it
+-- shows a vehicle. Drawn by DF:UpdateManaStrip (Frames/Bars.lua).
+-- ★ THE DECISION READS ONLY NON-SECRET DATA. The values themselves go straight
+-- into the StatusBar, which takes secrets; show/hide never compares one. A secret
+-- mana maximum keeps the last readable answer (hidden until there is one).
+-- ============================================================
+
+-- Whether this frame is the one showing the player. A unit frame answers from its
+-- own unit (dfUFUnit): only the player frame, which keeps the strip in a vehicle
+-- and never on a target/focus frame that happens to show you. A group frame
+-- answers by unit ("player", or the player's raidN).
+function DF:IsManaStripOwner(frame, unit)
+    if not frame or not unit then return false end
+    local ufUnit = frame.dfUFUnit
+    if ufUnit ~= nil then return ufUnit == "player" end
+    if unit == "player" then return true end
+    return DF.UnitIsUnit(unit, "player") and true or false
+end
+
+function DF:ShouldShowManaStrip(frame, db)
+    if not frame or not db or not db.resourceBarManaStripEnabled then return false end
+    local unit = frame.unit
+    if not DF:IsManaStripOwner(frame, unit) then return false end
+    -- The bar already shows mana (Power Type = Mana for this spec): nothing to add.
+    if DF:GetBarPowerType(unit, db) ~= nil then return false end
+
+    local mana = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
+    local maxMana = UnitPowerMax("player", mana)
+    local hasPool
+    if issecretvalue and issecretvalue(maxMana) then
+        hasPool = DF._manaStripHasPool
+    else
+        hasPool = (tonumber(maxMana) or 0) > 0
+        DF._manaStripHasPool = hasPool
+    end
+    if not hasPool then return false end
+
+    -- The unit frame's player frame showing a vehicle: the bar is the vehicle's.
+    if unit ~= "player" and frame.dfUFUnit == "player" then return true end
+
+    local pType = UnitPowerType(unit)
+    if pType == nil or (issecretvalue and issecretvalue(pType)) then return false end
+    return pType ~= mana
+end
+
 -- Migrate the legacy resourceBarClassColor boolean to the new
 -- resourceBarColorMode tri-state. Idempotent; leaves the legacy key in place
 -- (the render helper still honours it as a fallback) — same pattern as the

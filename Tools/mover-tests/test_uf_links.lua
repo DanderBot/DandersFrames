@@ -257,7 +257,8 @@ do
     -- 166 = 162 + the detached resource bar's switch, anchor, x and y (where it sits;
     -- its size and Match Frame Width are look).
     -- 169 = 167 + a Placement strip's own x and y (where it sits along its side).
-    eq(#layout, 169, "the layout set is the size it was reviewed at (169 keys); a change here wants a look")
+    -- 170 = 169 + the mana strip's Position (which side of the power bar it sits on).
+    eq(#layout, 170, "the layout set is the size it was reviewed at (170 keys); a change here wants a look")
     for _, k in ipairs({ "resourceBarDetached", "resourceBarDetachedAnchor", "resourceBarDetachedX",
                          "resourceBarDetachedY", "resourceBarStripX", "resourceBarStripY" }) do
         eq(Links.Aspect(k), "layout", "layout: " .. k)
