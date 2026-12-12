@@ -3347,7 +3347,15 @@ function DF:GetContentType()
     -- ☠ (Removed) DF.cachedInstanceType, and its "cache instance type for other uses"
     -- comment. There were no other uses -- assigned here, read nowhere.
 
-    -- Arena - always uses party-style frames (but with raid unit IDs)
+    -- Arena - always uses party-style frames (but with raid unit IDs).
+    -- Some brawls (Packed House, 15v15) report instanceType "arena" too; the
+    -- arena header only holds 5, so a group above arena size is treated as a
+    -- battleground instead.
+    if instanceType == "arena" and (GetNumGroupMembers() or 0) > 5 then
+        DF.useContentTypeFallback = nil
+        if DandersFramesCharDB then DandersFramesCharDB.lastContentType = "battleground" end
+        return "battleground"
+    end
     if instanceType == "arena" then
         DF.useContentTypeFallback = nil  -- Clear fallback, real detection working
         if DandersFramesCharDB then DandersFramesCharDB.lastContentType = "arena" end
