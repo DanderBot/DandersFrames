@@ -356,7 +356,7 @@ local DEBUFF_POSITION = {
 local DEBUFF_BORDER = {
     { "bordercontrols",   "(none)",               "debuff",                   nil },
     { "checkbox",         "Color by Dispel Type", "debuffBorderColorByType",  30 },
-    { "slider",           "Dispel Border Inset",  "debuffDispelBorderInset",  55 },
+    { "slider",           "Dispel Border Inset",  "debuffDispelRingInset",    55 },
     { "dispelcolorslink", "(none)",               "(none)",                   nil },
 }
 local DEBUFF_IMPORTANT = {

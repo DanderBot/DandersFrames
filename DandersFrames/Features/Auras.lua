@@ -3537,7 +3537,9 @@ function DF:BuildAuraRowConfig(db, prefix, opts)
                 if db.pixelPerfect and DF.PixelPerfect then ringSize = DF:PixelPerfect(ringSize) end
                 dispel.nativeBorder = true
                 dispel.style = "Color"
-                dispel.inset = db.debuffDispelBorderInset or -2
+                -- Setting is outward-positive (same as the icon Border Inset); the
+                -- ring renderer is inward-positive, hence the flip.
+                dispel.inset = 0 - (tonumber(db.debuffDispelRingInset) or 0)
                 dispel.thickness = ringSize
             end
             if showSymbol then

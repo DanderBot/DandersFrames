@@ -4164,6 +4164,59 @@ function DF:MigrateHealthColorStops()
     end
 end
 
+-- Dispel Border Inset now runs the same way as the icon Border Inset it sits next
+-- to (positive = outward). The old keys meant the opposite, so they are RENAMED
+-- rather than reinterpreted: debuffDispelBorderInset -> debuffDispelRingInset and
+-- the Aura Designer debuff group's BorderDispelInset -> BorderDispelRingInset, each
+-- negated on the way across so nobody's ring moves.
+--
+-- PRESENCE-GATED, NO FLAG, on purpose. An old export still carries the old key, so
+-- the conversion must run again after every import; a once-per-profile flag on the
+-- receiving profile would skip it. Deleting the old key is what makes a re-run a
+-- no-op. Runs before the defaults backfill (the new key has a default of 0, which
+-- this overwrites anyway when an old value is present).
+function DF:MigrateDispelRingInset()
+    if not DandersFramesDB_v2 or not DandersFramesDB_v2.profiles then return end
+    local function foldMode(t)
+        if type(t) ~= "table" or t.debuffDispelBorderInset == nil then return end
+        local v = tonumber(t.debuffDispelBorderInset)
+        if v then t.debuffDispelRingInset = -v end
+        t.debuffDispelBorderInset = nil
+    end
+    local function foldAD(cfg, seen)
+        if type(cfg) ~= "table" or seen[cfg] or type(cfg.debuffGroups) ~= "table" then return end
+        seen[cfg] = true
+        for _, group in ipairs(cfg.debuffGroups) do
+            local s = type(group) == "table" and group.style
+            if type(s) == "table" and s.BorderDispelInset ~= nil then
+                local v = tonumber(s.BorderDispelInset)
+                if v then s.BorderDispelRingInset = -v end
+                s.BorderDispelInset = nil
+            end
+        end
+    end
+    for _, profile in pairs(DandersFramesDB_v2.profiles) do
+        if type(profile) == "table" then
+            local seen = {}
+            for _, modeKey in ipairs({ "party", "raid" }) do
+                local m = profile[modeKey]
+                foldMode(m)
+                if type(m) == "table" then foldAD(m.auraDesigner, seen) end
+            end
+            if type(profile.auraDesignerPresets) == "table" then
+                for _, presetCfg in pairs(profile.auraDesignerPresets) do
+                    foldAD(presetCfg, seen)
+                end
+            end
+            if DF.ForEachRaidLayoutOverride then
+                DF.ForEachRaidLayoutOverride(profile, function(layout)
+                    foldMode(layout.overrides)
+                end)
+            end
+        end
+    end
+end
+
 -- Drop the heal prediction under the absorb on profiles that stored the old default.
 --
 -- ☠ VALUE-GATED, NOT PRESENCE-GATED. Config.lua seeds healPredictionFrameLevel for every
@@ -5227,6 +5280,9 @@ DF._MainEventDispatcher = function(self, event, arg1)
         -- Any future migration whose key has a default belongs up here with it.
         if DF.MigrateHealthColorStops then
             DF:MigrateHealthColorStops()
+        end
+        if DF.MigrateDispelRingInset then
+            DF:MigrateDispelRingInset()
         end
 
         -- ★ Tooltip visibility folded into ONE vocabulary per combat state: a boolean

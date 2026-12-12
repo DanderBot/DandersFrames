@@ -391,7 +391,7 @@ DF.ExportCategories = {
         "debuffDurationColorByTime",
         "debuffDurationFont",
         "debuffDeduplicateDesigner",
-        "debuffDispelBorderInset",
+        "debuffDispelRingInset",
         "debuffDispelSymbolAnchor",
         "debuffDispelSymbolColor",
         "debuffDispelSymbolEnabled",

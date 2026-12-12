@@ -1756,7 +1756,7 @@ DF.PartyDefaults = {
     debuffBorderColorMagic = {r = 0.2, g = 0.6, b = 1},
     debuffBorderColorPoison = {r = 0, g = 0.6, b = 0},
     debuffShowBorder = true,
-    debuffDispelBorderInset = 0,    -- native dispel ring: + inward / - outward halo
+    debuffDispelRingInset = 0,      -- native dispel ring: + outward halo / - inward (matches icon Border Inset)
     -- Dispel symbol (colourblind aid): the engine writes the dispel-type letter into a
     -- DF-owned FontString (native SetDispelTypeText; zero aura reads). We pass our own
     -- customDispelTextMap, so it renders without WoW's colorblindMode CVar.
