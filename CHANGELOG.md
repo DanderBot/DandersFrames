@@ -1,6 +1,6 @@
 # DandersFrames Changelog
 
-## [Unreleased]
+## [6.3.0]
 
 ### New Features
 
@@ -9,7 +9,6 @@
 ### Bug Fixes
 
 - (Unit Frames) Fix the cast bar sometimes continuing after a cast was interrupted or finished, especially after releasing an empowered spell.
-
 - (Click Casting) Fix Smart Resurrection and resurrection bindings not working on WoW Forever, including higher spell ranks. Druids use Revive out of combat and Rebirth in combat.
 - (Frames) Fix your own health, power or name sometimes freezing on the party frame after leaving an arena.
 - (Missing Buffs) Missing buff icons now line up and centre properly when several buffs are tracked and only some are missing. The layout updates out of combat.
