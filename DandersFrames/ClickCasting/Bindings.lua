@@ -2052,6 +2052,20 @@ function CC:GetPlayerResurrectionSpells()
         local spellId = spellData.id
         if not spellId then return false end
 
+        -- Forever: ranked spells. Known if ANY rank is in the spellbook (only the
+        -- ranks the player has learned are), with a by-name check as a backstop.
+        if spellData.ids then
+            if C_SpellBook and C_SpellBook.IsSpellInSpellBook then
+                for _, rankId in ipairs(spellData.ids) do
+                    if C_SpellBook.IsSpellInSpellBook(rankId, Enum.SpellBookSpellBank.Player, true) then
+                        return true
+                    end
+                end
+            end
+            local name = GetLocalizedSpellName(spellId) or spellData.name
+            return IsSpellKnownByName(name) and true or false
+        end
+
         -- Use IsSpellInSpellBook with includeOverrides for proper override detection
         if C_SpellBook and C_SpellBook.IsSpellInSpellBook then
             return C_SpellBook.IsSpellInSpellBook(spellId, Enum.SpellBookSpellBank.Player, true)
@@ -2064,7 +2078,7 @@ function CC:GetPlayerResurrectionSpells()
         available.normal = GetLocalizedSpellName(classSpells.normal.id) or classSpells.normal.name
     end
 
-    -- Check mass res (healer specs only usually)
+    -- Check mass res (healer specs only usually; never on Forever)
     if classSpells.mass and IsSpellAvailable(classSpells.mass) then
         available.mass = GetLocalizedSpellName(classSpells.mass.id) or classSpells.mass.name
     end
@@ -2075,6 +2089,35 @@ function CC:GetPlayerResurrectionSpells()
     end
 
     return available
+end
+
+-- Localized names of every resurrection spell, as a set. Cached only once every
+-- name resolves: spell data can still be cold at login, and a partial set
+-- cached then would miss a res for the whole session.
+local resSpellNameCache
+function CC:GetResurrectionSpellNames()
+    if resSpellNameCache then return resSpellNameCache end
+    local names, complete = {}, true
+    for _, classData in pairs(self.RESURRECTION_SPELLS) do
+        for _, spellData in pairs(classData) do
+            if type(spellData) == "table" and spellData.id then
+                local name = GetLocalizedSpellName(spellData.id)
+                if not name and spellData.ids then
+                    for _, rankId in ipairs(spellData.ids) do
+                        name = GetLocalizedSpellName(rankId)
+                        if name then break end
+                    end
+                end
+                if name then
+                    names[name] = true
+                else
+                    complete = false
+                end
+            end
+        end
+    end
+    if complete then resSpellNameCache = names end
+    return names
 end
 
 -- Check if a spell is already a resurrection spell (locale-safe, uses spell ID)
@@ -2089,18 +2132,22 @@ function CC:IsResurrectionSpell(spellName, spellId)
             return true
         end
     end
+    -- Forever: every rank shares one name, so match the name itself (covers a
+    -- rank ID the table missed, or a name that resolved to an unlisted rank)
+    if DF.IS_FOREVER and spellName and self:GetResurrectionSpellNames()[spellName] then
+        return true
+    end
     return false
 end
 
 -- Debug command to test resurrection spell detection
 SlashCmdList["DFCCRES"] = function(msg)
     -- Safety check
-    if not CC or not CC.RESURRECTION_SPELL_NAMES then
+    if not CC or not CC.RESURRECTION_SPELLS or not CC.GetResurrectionSpellNames then
         DF:Err("ClickCasting module not fully loaded.")
-        print("Try using |cff00ff00/dfrestest|r instead for diagnostics.")
         return
     end
-    
+
     local spellName = msg and msg ~= "" and msg or nil
     DF:Out("Click-Casting", "resurrection spells")
     
@@ -2111,7 +2158,7 @@ SlashCmdList["DFCCRES"] = function(msg)
         print("Expected condition: " .. (isRes and ",dead" or ",nodead"))
     else
         print("Known resurrection spells:")
-        for name, _ in pairs(CC.RESURRECTION_SPELL_NAMES) do
+        for name, _ in pairs(CC:GetResurrectionSpellNames()) do
             print("  - " .. name)
         end
         print("")
@@ -2125,7 +2172,7 @@ SlashCmdList["DFCCRES"] = function(msg)
         print("Your res spell bindings:")
         local found = false
         for i, binding in ipairs(CC.db.bindings) do
-            if binding.spellName and CC:IsResurrectionSpell(binding.spellName) then
+            if binding.spellName and CC:IsResurrectionSpell(binding.spellName, binding.spellId) then
                 found = true
                 print("  " .. (binding.spellName or "?") .. " -> detected as res spell")
             end

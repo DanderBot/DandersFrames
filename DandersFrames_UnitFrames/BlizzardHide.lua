@@ -78,7 +78,15 @@ function BH:BossFrameNames()
 end
 
 -- Class bars Blizzard parents under PlayerFrame, keyed by the class that gets
--- them ("ANY" = encounter alternate power). A missing global is skipped.
+-- them. A missing global is skipped.
+-- ⚠ AlternatePowerBar is NOT encounter power (that is PlayerPowerBarAlt). It is the
+-- player frame's extra MANA bar for Balance, Shadow and Elemental (Blizzard's
+-- ALT_POWER_BAR_PAIR_DISPLAY_INFO; "ANY" because more than one class gets it). It
+-- lives inside PlayerFrame (PlayerFrameAlternatePowerBarArea), so it is hidden with
+-- PlayerFrame whatever happens here, and silencing it only stops its events. Our
+-- player frame's mana strip (resourceBarManaStrip*, Frames/Bars.lua) stands in for
+-- it; with the strip off there is no Blizzard bar to fall back to unless the player
+-- frame's Source is Blizzard, which never hides PlayerFrame in the first place.
 BH.PLAYER_CLASS_BARS = {
     DemonHunterSoulFragmentsBar = "DEMONHUNTER",
     EvokerEbonMightBar = "EVOKER",

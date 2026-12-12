@@ -8778,8 +8778,8 @@ local function CreateGroupStyleProxy(group)
         stackColor = { r = 1, g = 1, b = 1, a = 1 },
         ShowBorder = false,
         -- Debuff groups only (Factory buildFilterGroupStyle's dispel block): the Debuffs bar's ring, OFF until
-        -- the user enables it; inset 0 = the bar's default (debuffDispelBorderInset).
-        BorderColorByDispel = false, BorderDispelInset = 0,
+        -- the user enables it; inset 0 = the bar's default (debuffDispelRingInset).
+        BorderColorByDispel = false, BorderDispelRingInset = 0,
         -- Duration bar strip (Wave 3) — mirrors the row pages' defaults
         -- (Config.lua buffDurationBar*). OFF until the user enables it.
         durationBarEnabled = false, durationBarPosition = "BOTTOM",
@@ -9014,7 +9014,7 @@ local function AddGroupAppearanceSection(body, group, bodyWidth, by, cardKey, is
             end)
             byType.disableOn = function() return proxy.ShowBorder ~= true end
             g:AddWidget(byType, 30)
-            local dispelInset = GUI:CreateSlider(body, L["Dispel Border Inset"], -8, 8, 1, proxy, "BorderDispelInset", refresh, refresh, true)
+            local dispelInset = GUI:CreateSlider(body, L["Dispel Border Inset"], -8, 8, 1, proxy, "BorderDispelRingInset", refresh, refresh, true)
             dispelInset.disableOn = function() return proxy.ShowBorder ~= true or not proxy.BorderColorByDispel end
             g:AddWidget(dispelInset, 55)
         end

@@ -3370,7 +3370,7 @@ local function buildFilterGroupStyle(group, borderSpec, isDebuff)
             showWhenHarmful = true,
             nativeBorder    = true,
             style           = "Color",
-            inset           = tonumber(s.BorderDispelInset) or 0,
+            inset           = 0 - (tonumber(s.BorderDispelRingInset) or 0),   -- setting is outward-positive
             thickness       = borderArtInset(borderSpec),
         }
     end
@@ -3762,7 +3762,7 @@ local function filterGroupCoSig(group, wrapDefault)
         }, ","),
         "bd=" .. placedBorderRawSig(s, s.ShowBorder == true),
         -- Dispel ring inset (debuff groups). Thickness follows BorderSize, already in bd=.
-        "dpi=" .. ((s.ShowBorder == true and s.BorderColorByDispel == true) and tostring(tonumber(s.BorderDispelInset) or 0) or ""),
+        "dpi=" .. ((s.ShowBorder == true and s.BorderColorByDispel == true) and tostring(tonumber(s.BorderDispelRingInset) or 0) or ""),
         -- Duration bar STYLING (Wave 3): texture/colours/reverse-fill hot-apply
         -- via ApplyStyle (geometry + presence live in groupStyleStructSig).
         -- Gated on Enabled so stray durationBar* keys on a disabled bar emit the

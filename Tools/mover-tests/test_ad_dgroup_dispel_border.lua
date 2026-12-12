@@ -58,8 +58,10 @@ do
     eq(d and d.inset, 0, "on: ...inset 0 by default (the bar's default)")
     check(buildStyle(g, BORDER, true).border ~= nil, "on: the static group border still draws under it")
 
-    g.style.BorderDispelInset = -2
-    eq(buildStyle(g, BORDER, true).dispel.inset, -2, "on: the inset slider reaches the ring")
+    -- The setting is outward-positive (like the icon Border Inset); the ring spec is
+    -- inward-positive, so 2 outward arrives as -2.
+    g.style.BorderDispelRingInset = 2
+    eq(buildStyle(g, BORDER, true).dispel.inset, -2, "on: the inset slider reaches the ring, flipped to the renderer's direction")
 end
 
 -- ---- gates ---------------------------------------------------------------------------------
@@ -78,9 +80,9 @@ do
     local off = structSig(g)
     g.style.BorderColorByDispel = true
     check(structSig(g) ~= off, "toggle: ticking it moves the struct sig (the ring region is create-once)")
-    g.style.BorderDispelInset = 3
+    g.style.BorderDispelRingInset = 3
     local on = structSig(g)
-    g.style.BorderDispelInset = -3
+    g.style.BorderDispelRingInset = -3
     check(structSig(g) == on, "toggle: the inset does NOT rebuild (it is cosmetic)")
 end
 

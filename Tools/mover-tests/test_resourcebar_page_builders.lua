@@ -187,6 +187,10 @@ local RESOURCE_SETTINGS = {
     { "checkbox", "Show in Solo Mode",   "resourceBarShowInSoloMode",    30 },
     -- resourceBarPowerBySpec, through custom get/set (keyed by the player's spec).
     { "dropdown", "Power Type",          "(none)",                       55 },
+    -- The player's mana strip: its switch, then Height and Position (grey while off).
+    { "checkbox", "Show Mana in Forms",  "resourceBarManaStripEnabled",  30 },
+    { "slider",   "Height",              "resourceBarManaStripHeight",   55 },
+    { "dropdown", "Position",            "resourceBarManaStripPosition", 55 },
 }
 -- ⚠ ONE CENSUS ROW FOR THIRTEEN: they come out of a loop over RB_CLASS_LIST.
 local RESOURCE_CLASS_FILTER = { { "checkbox", "(none)", "(none)", 25 } }
@@ -408,11 +412,22 @@ do
         function DFs:UpdateAllPowerEventRegistration() end
         function DFs:WatchBarPowerSpec(w, fn) watched = { w = w, fn = fn } end
         local GUIs = { SelectedMode = "party" }
-        function GUIs:CreateCheckbox() return {} end
+        local strip = {}
+        function GUIs:CreateCheckbox(_, label, dbT, dbK)
+            local w = { label = label, dbT = dbT, dbK = dbK }
+            if dbK == "resourceBarManaStripEnabled" then strip.toggle = w end
+            return w
+        end
+        function GUIs:CreateSlider(_, label, lo, hi, step, dbT, dbK)
+            local w = { label = label, dbT = dbT, dbK = dbK }
+            if dbK == "resourceBarManaStripHeight" then strip.height = w end
+            return w
+        end
         function GUIs:CreateDropdown(_, label, options, dbT, dbK, cb, get, set)
             local w = { label = label, options = options, dbT = dbT, dbK = dbK, cb = cb, get = get, set = set }
             function w:RebuildOptions(o) self.options = o end
             if label == "Power Type" then dropdown = w end
+            if dbK == "resourceBarManaStripPosition" then strip.position = w end
             return w
         end
         local fn, err = loadstring(chunk, "=BuildResourceSettingsGroup")
@@ -468,6 +483,28 @@ do
             dropdown = nil
             build({ group = group, parent = {}, refreshStates = function() end })
             check(dropdown and not dropdown.hideOn(), "shown on the player's unit frame page")
+            -- The mana strip: player-only like Power Type; Height / Position grey while off.
+            for _, w in ipairs({ "toggle", "height", "position" }) do
+                check(strip[w] ~= nil and not strip[w].hideOn(), "mana strip " .. w .. ": shown on the player's unit frame page")
+            end
+            if strip.position then
+                eq(strip.position.options.ABOVE, "Above", "mana strip position: Above")
+                eq(strip.position.options.BELOW, "Below", "mana strip position: Below")
+            end
+            check(strip.toggle and strip.toggle.disableOn == nil, "mana strip switch: never greys itself")
+            check(strip.height and strip.height.disableOn({ resourceBarManaStripEnabled = false }), "mana strip height: grey while off")
+            check(strip.height and not strip.height.disableOn({ resourceBarManaStripEnabled = true }), "...live while on")
+            check(strip.position and strip.position.disableOn({ resourceBarManaStripEnabled = false }), "mana strip position: grey while off")
+            page.dfUFUnit = "target"
+            build({ group = group, parent = {}, refreshStates = function() end })
+            for _, w in ipairs({ "toggle", "height", "position" }) do
+                check(strip[w] and strip[w].hideOn(), "mana strip " .. w .. ": hidden on the target's unit frame page")
+            end
+            page.dfUFUnit = nil
+            build({ group = group, parent = {}, refreshStates = function() end })
+            for _, w in ipairs({ "toggle", "height", "position" }) do
+                check(strip[w] and not strip[w].hideOn(), "mana strip " .. w .. ": shown on the party/raid page")
+            end
         end
     end
 end

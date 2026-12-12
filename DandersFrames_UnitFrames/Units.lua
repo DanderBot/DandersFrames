@@ -233,8 +233,16 @@ function Units.OnEvent(self, event, unit)
         return
     end
     -- The player and pet buttons listen to both units of their vehicle pair;
-    -- only the one they show counts.
-    if unit and unit ~= self.unit then return end
+    -- only the one they show counts. One exception: in a vehicle the player frame
+    -- shows the vehicle, but its mana strip still reads the player's mana.
+    if unit and unit ~= self.unit then
+        if unit == "player" and self.dfUFUnit == "player"
+            and (event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER")
+            and DF.UpdateManaStrip then
+            DF:UpdateManaStrip(self)
+        end
+        return
+    end
     local h = HANDLERS[event]
     if h then h(self, unit) end
     Elements("OnUnitEvent", self, event, unit)

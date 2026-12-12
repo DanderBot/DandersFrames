@@ -3191,6 +3191,7 @@ UFO.RING_DEAD = {
         "resourceBarMatchAdjustFrameBorder", "resourceBarPlacement", "resourceBarWidth", "resourceBarHeight", "resourceBarAnchor",
         "resourceBarX", "resourceBarY", "resourceBarStripX", "resourceBarStripY", "resourceBarFrameLevel", "resourceBarStripFrameLevel", "resourceBarOrientation",
         "resourceBarReverseFill", "resourceBarSmooth", "resourceBarBackgroundEnabled", "resourceBarShowBorder",
+        "resourceBarManaStripEnabled", "resourceBarManaStripHeight", "resourceBarManaStripPosition",
         "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "DEATHKNIGHT", "SHAMAN", "MAGE", "WARLOCK",
         "MONK", "DRUID", "DEMONHUNTER", "EVOKER"),
     absorbs = UFO.KeySet("absorbBarMode", "absorbBarOverlayReverse", "absorbBarShowOvershield",

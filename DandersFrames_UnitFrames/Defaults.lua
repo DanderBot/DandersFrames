@@ -427,6 +427,10 @@ local PER_UNIT = {
         frameWidth = 220, frameHeight = 46,
         healthColorMode = "CLASS",
         resourceBarEnabled = true, resourceBarHeight = 6,
+        -- The mana strip on the player's own bar (off on party/raid frames): mana while
+        -- a form, spec or vehicle puts another power on the bar. While it is on,
+        -- Blizzard's own extra mana bar stays hidden (BlizzardHide.lua).
+        resourceBarManaStripEnabled = true,
         showBuffs = false, showDebuffs = true,
         -- From the right edge, growing left (AURA ROWS above): debuffs below the
         -- frame, buffs (off) above it.

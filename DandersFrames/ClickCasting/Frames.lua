@@ -2983,9 +2983,9 @@ function CC:RegisterAllFrames()
         end
     end
     
-    -- Register pet frames
-    if DF.petFrames then
-        for _, frame in pairs(DF.petFrames) do
+    -- Register pet frames: the player's own plus the party / raid / arena sets
+    for _, petTable in ipairs({ DF.petFrames, DF.partyPetFrames, DF.raidPetFrames, DF.arenaPetFrames }) do
+        for _, frame in pairs(petTable or {}) do
             self:RegisterFrame(frame)
         end
     end

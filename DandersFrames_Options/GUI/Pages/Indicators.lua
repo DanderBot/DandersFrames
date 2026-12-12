@@ -2231,7 +2231,7 @@ function DF._SetupGUIPagesPart4(GUI, CreateCategory, CreateSubTab, BuildPage, L,
             colorByType.disableOn = function(d) return not d.showDebuffs or not d.debuffShowBorder end
             -- 12.1 rows: the native dispel ring's inset (+ inward / - outward halo; the
             -- ring geometry is ours even though Blizzard tints it). Live via restyle.
-            local dispelInset = group:AddWidget(GUI:CreateSlider(parent, L["Dispel Border Inset"], -8, 8, 1, db, "debuffDispelBorderInset", nil, function() DF:LightweightUpdateAuraBorder("debuff") end, true), 55)
+            local dispelInset = group:AddWidget(GUI:CreateSlider(parent, L["Dispel Border Inset"], -8, 8, 1, db, "debuffDispelRingInset", nil, function() DF:LightweightUpdateAuraBorder("debuff") end, true), 55)
             dispelInset.disableOn = function(d) return not d.showDebuffs or not d.debuffBorderColorByType end
             dispelInset.hideOn = function(d) return not DF:FactoryOwnsDebuffRow(d) end
             dispelInset.tooltip = L["How far the dispel-type ring sits inside the icon edge. Negative values push it outward into a halo around the icon instead."]

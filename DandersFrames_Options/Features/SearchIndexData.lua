@@ -1109,7 +1109,7 @@ DF.Search.PrebuiltIndex = {
         "Color by Dispel Type",
         "debuffBorderColorByType",
         "Dispel Border Inset",
-        "debuffDispelBorderInset",
+        "debuffDispelRingInset",
         "How far the dispel-type ring sits inside the icon edge. Negative values push it outward into a halo around the icon instead.",
         "Highlight Important Debuffs",
         "Highlight",

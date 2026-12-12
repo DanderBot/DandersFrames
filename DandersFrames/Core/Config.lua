@@ -1756,7 +1756,7 @@ DF.PartyDefaults = {
     debuffBorderColorMagic = {r = 0.2, g = 0.6, b = 1},
     debuffBorderColorPoison = {r = 0, g = 0.6, b = 0},
     debuffShowBorder = true,
-    debuffDispelBorderInset = 0,    -- native dispel ring: + inward / - outward halo
+    debuffDispelRingInset = 0,      -- native dispel ring: + outward halo / - inward (matches icon Border Inset)
     -- Dispel symbol (colourblind aid): the engine writes the dispel-type letter into a
     -- DF-owned FontString (native SetDispelTypeText; zero aura reads). We pass our own
     -- customDispelTextMap, so it renders without WoW's colorblindMode CVar.
@@ -2654,6 +2654,14 @@ DF.PartyDefaults = {
     -- under the fixed key "FOREVER". Sparse -- a missing key is "Match Form", the
     -- display power. Raw tokens, never localized.
     resourceBarPowerBySpec = {},
+    -- The player's mana strip (DF:ShouldShowManaStrip in Core.lua, drawn by
+    -- DF:UpdateManaStrip in Frames/Bars.lua): a thin bar along the PLAYER's power bar
+    -- showing mana while the bar shows another power (druid forms, Shadow, Elemental,
+    -- a vehicle). Off on group frames; the unit frames' player frame turns it on
+    -- (DandersFrames_UnitFrames/Defaults.lua). Position is a raw token: ABOVE | BELOW.
+    resourceBarManaStripEnabled = false,
+    resourceBarManaStripHeight = 2,
+    resourceBarManaStripPosition = "ABOVE",
     -- OVER draws the bar on top of a full-size health bar; BOTTOM / TOP / LEFT / RIGHT give
     -- it a strip along that side, and the health bar stops at the strip on frames that carry
     -- one (DF:GetResourceBarRoomEdge, DF:GetHealthBarInsets in Frames/HealthRect.lua).

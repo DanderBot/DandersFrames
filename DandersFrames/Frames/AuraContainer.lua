@@ -2604,7 +2604,12 @@ local function styleButton_regions(slot, config)
     -- no native bind ever runs to bring a region back.
     if isRow and not slot.AddPandemicRegion then
         if slot.dfCD then
-            slot.dfCD:SetShown(style.cooldown == nil or style.cooldown.show ~= false)
+            local cdOn = (style.cooldown == nil or style.cooldown.show ~= false)
+            slot.dfCD:SetShown(cdOn)
+            -- Setting a cooldown re-shows a Cooldown frame, so the preview's own
+            -- countdown drivers below check this before feeding it one ("Hide
+            -- Cooldown Swipe" in test mode).
+            slot._dfCDOff = not cdOn
         end
         if slot.dfDurHolder then
             slot.dfDurHolder:SetShown((style.duration and style.duration.show) and true or false)
@@ -5046,7 +5051,7 @@ local function armTestDuration(handle, slot, d, offset)
         end
         -- SetCooldownFromDurationObject rides the same object; the plain SetCooldown
         -- fallback keeps older builds rendering a swipe.
-        if slot.dfCD then
+        if slot.dfCD and not slot._dfCDOff then
             if slot.dfCD.SetCooldownFromDurationObject then
                 slot.dfCD:SetCooldownFromDurationObject(dur)
             elseif slot.dfCD.SetCooldown then
@@ -5137,7 +5142,7 @@ local function scheduleTestRearm(handle, slot, d, gen, delay)
         if ok then
             -- Re-drive the swipe on the same edge as the duration, or it loops out of step
             -- with the bar it is supposed to be showing the same countdown as.
-            if slot.dfCD and slot.dfCD.SetCooldown then
+            if slot.dfCD and slot.dfCD.SetCooldown and not slot._dfCDOff then
                 pcall(slot.dfCD.SetCooldown, slot.dfCD, GetTime(), d)
             end
             -- The cycle restarted, so the refresh window closed with it.
@@ -5295,7 +5300,7 @@ function Handle:_paintTestSlot(slot, index)
                 -- this lane has no re-arm hook, so the cue opens once and stays. Better
                 -- than never showing it, and the native lane above is the real path.
                 armTestPandemicWindow(self, slot, d, slot._dfTestGen, offset)
-                if slot.dfCD and slot.dfCD.SetCooldown then
+                if slot.dfCD and slot.dfCD.SetCooldown and not slot._dfCDOff then
                     slot.dfCD:SetCooldown(GetTime() - offset, d)
                 end
                 -- Seed the ticker's text cache with what we just rendered, so its
@@ -5741,7 +5746,7 @@ function AuraContainer._startTestTicker()
                         if rem <= 0 then
                             rem = b._dfTestDur
                             b._dfTestExpiry = now + rem
-                            if b.dfCD and b.dfCD.SetCooldown then
+                            if b.dfCD and b.dfCD.SetCooldown and not b._dfCDOff then
                                 pcall(function() b.dfCD:SetCooldown(now, b._dfTestDur) end)
                             end
                         end

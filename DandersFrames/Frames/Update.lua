@@ -836,6 +836,8 @@ function DF:UpdateUnitFrame(frame, source)
                     DF:UpdatePowerBarAppearance(frame)
                 end
             end
+            -- The player's mana strip (Frames/Bars.lua); hides itself when not wanted.
+            if DF.UpdateManaStrip then DF:UpdateManaStrip(frame, db) end
         else
             frame.dfPowerBar:Hide()
         end
@@ -1209,6 +1211,9 @@ function DF:UpdatePower(frame)
     local cr, cg, cb = DF:GetResourceBarColor(unit, db)
     frame.dfPowerBar:SetStatusBarColor(cr, cg, cb, 1)
     frame.dfPowerBar:Show()
+    -- The player's mana strip: mana ticks arrive here too (UNIT_POWER_UPDATE for
+    -- every power type), and a form change (UNIT_DISPLAYPOWER) shows or hides it.
+    if DF.UpdateManaStrip then DF:UpdateManaStrip(frame, db) end
 end
 
 -- UPDATE FUNCTIONS

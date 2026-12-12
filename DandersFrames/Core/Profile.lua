@@ -690,6 +690,9 @@ function DF:ActivateProfile(name, message)
     if DF.MigrateHealthColorStops then
         DF:MigrateHealthColorStops()
     end
+    if DF.MigrateDispelRingInset then
+        DF:MigrateDispelRingInset()
+    end
     if DF.MigrateHealPredictionBelowAbsorb then
         DF:MigrateHealPredictionBelowAbsorb()
     end
@@ -2391,6 +2394,8 @@ function DF:ApplyImportedProfile(importData, selectedCategories, selectedFrameTy
     -- conversion has to run on the import path too -- otherwise the import renders from
     -- the legacy fallback until some later login happens to convert it.
     if DF.MigrateHealthColorStops then DF:MigrateHealthColorStops() end
+    -- Old exports carry the pre-flip dispel ring inset key (see Core.lua).
+    if DF.MigrateDispelRingInset then DF:MigrateDispelRingInset() end
     if DF.MigrateAbsorbClampMode then DF:MigrateAbsorbClampMode() end
 
     -- The import has landed, so anything the undo stack still holds describes

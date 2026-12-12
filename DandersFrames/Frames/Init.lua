@@ -851,9 +851,11 @@ function DF:CommitAllClickCastRegistrations()
         end
     end
 
-    -- Pet frames
-    if DF.petFrames then
-        for _, frame in pairs(DF.petFrames) do
+    -- Pet frames: the player's own plus the party / raid / arena sets. Group
+    -- pets made before click casting was ready only carry dfNeedsClickCast,
+    -- so leaving them out here left them unclickable for the session.
+    for _, petTable in ipairs({ DF.petFrames, DF.partyPetFrames, DF.raidPetFrames, DF.arenaPetFrames }) do
+        for _, frame in pairs(petTable or {}) do
             commitFrame(frame)
         end
     end
